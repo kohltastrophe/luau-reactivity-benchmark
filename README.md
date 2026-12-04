@@ -1,3 +1,7 @@
+<div align="right">
+<a href="https://discord.gg/kohl"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-discord-dark.svg"><img alt="Discord" src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-discord.svg"></picture></a>
+</div>
+
 # Luau Reactivity Benchmark
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kohltastrophe/luau-reactivity-benchmark/runner.yml?style=for-the-badge)](https://github.com/kohltastrophe/luau-reactivity-benchmark/actions/workflows/runner.yml) [![License](https://img.shields.io/github/license/kohltastrophe/luau-reactivity-benchmark?style=for-the-badge)](LICENSE.md)
