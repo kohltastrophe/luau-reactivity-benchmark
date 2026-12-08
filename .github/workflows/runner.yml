@@ -4,10 +4,13 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/actions/**
       - .github/workflows/runner.yml
       - assemble.py
       - benchmark.py
       - chart.py
+      - selene.toml
+      - stylua.toml
       - wally.toml
       - wally.lock
       - adapters/**
@@ -15,10 +18,13 @@ on:
       - tests/**
   pull_request:
     paths:
+      - .github/actions/**
       - .github/workflows/runner.yml
       - assemble.py
       - benchmark.py
       - chart.py
+      - selene.toml
+      - stylua.toml
       - wally.toml
       - wally.lock
       - adapters/**
@@ -27,8 +33,10 @@ on:
   workflow_dispatch:
 
 env:
-  LUAU_VERSION: "0.746"
+  LUAU_VERSION: "0.749"
   WALLY_VERSION: "0.3.2"
+  STYLUA_VERSION: "2.6.0"
+  SELENE_VERSION: "0.32.0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -48,31 +56,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - name: Set up tools
+        uses: ./.github/actions/setup-tools
         with:
-          python-version: "3.12"
+          luau-version: ${{ env.LUAU_VERSION }}
+          wally-version: ${{ env.WALLY_VERSION }}
+          lint: "true"
+          stylua-version: ${{ env.STYLUA_VERSION }}
+          selene-version: ${{ env.SELENE_VERSION }}
 
-      - name: Install luau
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 --retry-all-errors -o /tmp/luau.zip \
-            "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION}/luau-ubuntu.zip"
-          unzip -o /tmp/luau.zip -d /tmp/luau-bin
-          chmod +x /tmp/luau-bin/luau
-          sudo mv /tmp/luau-bin/luau /usr/local/bin/luau
-          rm -rf /tmp/luau.zip /tmp/luau-bin
+      - name: Check formatting
+        run: stylua --check .
 
-      - name: Install wally
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 --retry-all-errors -o /tmp/wally.zip \
-            "https://github.com/UpliftGames/wally/releases/download/v${WALLY_VERSION}/wally-v${WALLY_VERSION}-linux.zip"
-          unzip -o /tmp/wally.zip -d /tmp/wally-bin
-          chmod +x /tmp/wally-bin/wally
-          sudo mv /tmp/wally-bin/wally /usr/local/bin/wally
-          rm -rf /tmp/wally.zip /tmp/wally-bin
-          wally --version
+      - name: Lint Luau
+        run: selene adapters bench
 
       - name: Run Python pipeline unit tests
         run: python3 -m unittest discover -s tests -v
@@ -81,6 +78,9 @@ jobs:
         env:
           BENCH_CAP: "15"
         run: python3 benchmark.py --verify
+
+      - name: Verify wally.lock is in sync
+        run: git diff --exit-code wally.lock
 
   benchmark:
     needs: verify
@@ -94,31 +94,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - name: Set up tools
+        uses: ./.github/actions/setup-tools
         with:
-          python-version: "3.12"
-
-      - name: Install luau
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 --retry-all-errors -o /tmp/luau.zip \
-            "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION}/luau-ubuntu.zip"
-          unzip -o /tmp/luau.zip -d /tmp/luau-bin
-          chmod +x /tmp/luau-bin/luau
-          sudo mv /tmp/luau-bin/luau /usr/local/bin/luau
-          rm -rf /tmp/luau.zip /tmp/luau-bin
-
-      - name: Install wally
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 --retry-all-errors -o /tmp/wally.zip \
-            "https://github.com/UpliftGames/wally/releases/download/v${WALLY_VERSION}/wally-v${WALLY_VERSION}-linux.zip"
-          unzip -o /tmp/wally.zip -d /tmp/wally-bin
-          chmod +x /tmp/wally-bin/wally
-          sudo mv /tmp/wally-bin/wally /usr/local/bin/wally
-          rm -rf /tmp/wally.zip /tmp/wally-bin
-          wally --version
+          luau-version: ${{ env.LUAU_VERSION }}
+          wally-version: ${{ env.WALLY_VERSION }}
 
       - name: Run benchmark and render charts
         run: python3 benchmark.py --passes 3

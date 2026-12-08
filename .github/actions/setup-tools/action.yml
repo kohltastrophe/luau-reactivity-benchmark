@@ -1,0 +1,68 @@
+name: Setup tools
+description: Install Python, pinned Luau and Wally binaries, and optionally StyLua and Selene.
+
+inputs:
+  python-version:
+    description: Python version to install
+    required: false
+    default: "3.12"
+  luau-version:
+    description: Pinned Luau CLI release version
+    required: true
+  wally-version:
+    description: Pinned Wally release version
+    required: true
+  lint:
+    description: Install StyLua and Selene when set to 'true'
+    required: false
+    default: "false"
+  stylua-version:
+    description: Pinned StyLua release version (required when lint is 'true')
+    required: false
+    default: ""
+  selene-version:
+    description: Pinned Selene release version (required when lint is 'true')
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Luau toolchain
+      shell: bash
+      env:
+        LUAU_VERSION: ${{ inputs.luau-version }}
+        WALLY_VERSION: ${{ inputs.wally-version }}
+        INSTALL_LINT: ${{ inputs.lint }}
+        STYLUA_VERSION: ${{ inputs.stylua-version }}
+        SELENE_VERSION: ${{ inputs.selene-version }}
+      run: |
+        set -euo pipefail
+
+        install_zip() {
+          local name="$1" url="$2"
+          local tmp_zip="/tmp/${name}.zip"
+          local tmp_dir="/tmp/${name}-bin"
+          curl -fsSL --retry 3 --retry-all-errors -o "$tmp_zip" "$url"
+          rm -rf "$tmp_dir"
+          unzip -o "$tmp_zip" -d "$tmp_dir"
+          chmod +x "${tmp_dir}/${name}"
+          sudo mv "${tmp_dir}/${name}" "/usr/local/bin/${name}"
+          rm -rf "$tmp_zip" "$tmp_dir"
+        }
+
+        install_zip luau "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION}/luau-ubuntu.zip"
+        install_zip wally "https://github.com/UpliftGames/wally/releases/download/v${WALLY_VERSION}/wally-v${WALLY_VERSION}-linux.zip"
+        wally --version
+
+        if [[ "$INSTALL_LINT" == "true" ]]; then
+          install_zip stylua "https://github.com/JohnnyMorganz/StyLua/releases/download/v${STYLUA_VERSION}/stylua-linux-x86_64.zip"
+          install_zip selene "https://github.com/Kampfkarren/selene/releases/download/${SELENE_VERSION}/selene-${SELENE_VERSION}-linux.zip"
+          stylua --version
+          selene --version
+        fi
