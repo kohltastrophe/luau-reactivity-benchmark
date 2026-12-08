@@ -25,7 +25,9 @@ local function busy(): number
 	return a
 end
 
-local function avoidablePropagation(bridge: Framework): (boolean?) -> ()
+type KairoFn = (Framework) -> (() -> (), (() -> ())?)
+
+local function avoidablePropagation(bridge: Framework): (() -> (), (() -> ())?)
 	local head = bridge.signal(0)
 	local computed1 = bridge.computed(function()
 		return head.read()
@@ -59,13 +61,14 @@ local function avoidablePropagation(bridge: Framework): (boolean?) -> ()
 			end)
 			expect(computed5.read() == 6, "avoidable")
 		end
-	end
+	end,
+		nil
 end
 
-local function broadPropagation(bridge: Framework): (boolean?) -> ()
+local function broadPropagation(bridge: Framework): (() -> (), (() -> ())?)
 	local head = bridge.signal(0)
 	local last: Computed = (head :: unknown) :: Computed
-	local callCounter = { count = 0 }
+	local callCount = 0
 	for i = 0, 49 do
 		local current = bridge.computed(function()
 			return head.read() + i
@@ -75,7 +78,7 @@ local function broadPropagation(bridge: Framework): (boolean?) -> ()
 		end)
 		bridge.effect(function()
 			current2.read()
-			callCounter.count += 1
+			callCount += 1
 		end)
 		last = current2
 	end
@@ -84,18 +87,19 @@ local function broadPropagation(bridge: Framework): (boolean?) -> ()
 			head.write(1)
 		end)
 		local atleast = 50 * 50
-		callCounter.count = 0
+		callCount = 0
 		for i = 0, 49 do
 			bridge.withBatch(function()
 				head.write(i)
 			end)
 			expect(last.read() == i + 50, "broad last")
 		end
-		expectFloor("broad", callCounter.count, atleast)
-	end
+		expectFloor("broad", callCount, atleast)
+	end,
+		nil
 end
 
-local function deepPropagation(bridge: Framework): (boolean?) -> ()
+local function deepPropagation(bridge: Framework): (() -> (), (() -> ())?)
 	local len = 50
 	local head = bridge.signal(0)
 	local current: Computed = (head :: unknown) :: Computed
@@ -105,10 +109,10 @@ local function deepPropagation(bridge: Framework): (boolean?) -> ()
 			return c.read() + 1
 		end)
 	end
-	local callCounter = { count = 0 }
+	local callCount = 0
 	bridge.effect(function()
 		current.read()
-		callCounter.count += 1
+		callCount += 1
 	end)
 	local iter = 50
 	return function()
@@ -116,18 +120,19 @@ local function deepPropagation(bridge: Framework): (boolean?) -> ()
 			head.write(1)
 		end)
 		local atleast = iter
-		callCounter.count = 0
+		callCount = 0
 		for i = 0, iter - 1 do
 			bridge.withBatch(function()
 				head.write(i)
 			end)
 			expect(current.read() == len + i, "deep leaf")
 		end
-		expectFloor("deep", callCounter.count, atleast)
-	end
+		expectFloor("deep", callCount, atleast)
+	end,
+		nil
 end
 
-local function diamond(bridge: Framework): (boolean?) -> ()
+local function diamond(bridge: Framework): (() -> (), (() -> ())?)
 	local width = 5
 	local head = bridge.signal(0)
 	local current: { Computed } = {}
@@ -146,10 +151,10 @@ local function diamond(bridge: Framework): (boolean?) -> ()
 		end
 		return s
 	end)
-	local callCounter = { count = 0 }
+	local callCount = 0
 	bridge.effect(function()
 		sum.read()
-		callCounter.count += 1
+		callCount += 1
 	end)
 	return function()
 		bridge.withBatch(function()
@@ -157,18 +162,19 @@ local function diamond(bridge: Framework): (boolean?) -> ()
 		end)
 		expect(sum.read() == 2 * width, "diamond baseline")
 		local atleast = 500
-		callCounter.count = 0
+		callCount = 0
 		for i = 0, 499 do
 			bridge.withBatch(function()
 				head.write(i)
 			end)
 			expect(sum.read() == (i + 1) * width, "diamond sum")
 		end
-		expectFloor("diamond", callCounter.count, atleast)
-	end
+		expectFloor("diamond", callCount, atleast)
+	end,
+		nil
 end
 
-local function mux(bridge: Framework): (boolean?) -> ()
+local function mux(bridge: Framework): (() -> (), (() -> ())?)
 	local heads = table.create(100) :: { Signal }
 	for k = 1, 100 do
 		heads[k] = bridge.signal(0)
@@ -211,10 +217,11 @@ local function mux(bridge: Framework): (boolean?) -> ()
 			end)
 			expect(splited[i + 1].read() == i * 2 + 1, "mux b")
 		end
-	end
+	end,
+		nil
 end
 
-local function repeatedObservers(bridge: Framework): (boolean?) -> ()
+local function repeatedObservers(bridge: Framework): (() -> (), (() -> ())?)
 	local size = 30
 	local head = bridge.signal(0)
 	local current = bridge.computed(function()
@@ -224,10 +231,10 @@ local function repeatedObservers(bridge: Framework): (boolean?) -> ()
 		end
 		return result
 	end)
-	local callCounter = { count = 0 }
+	local callCount = 0
 	bridge.effect(function()
 		current.read()
-		callCounter.count += 1
+		callCount += 1
 	end)
 	return function()
 		bridge.withBatch(function()
@@ -235,18 +242,19 @@ local function repeatedObservers(bridge: Framework): (boolean?) -> ()
 		end)
 		expect(current.read() == size, "repeated baseline")
 		local atleast = 100
-		callCounter.count = 0
+		callCount = 0
 		for i = 0, 99 do
 			bridge.withBatch(function()
 				head.write(i)
 			end)
 			expect(current.read() == i * size, "repeated")
 		end
-		expectFloor("repeated", callCounter.count, atleast)
-	end
+		expectFloor("repeated", callCount, atleast)
+	end,
+		nil
 end
 
-local function triangle(bridge: Framework): (boolean?) -> ()
+local function triangle(bridge: Framework): (() -> (), (() -> ())?)
 	local width = 10
 	local head = bridge.signal(0)
 	local current: Computed = (head :: unknown) :: Computed
@@ -265,10 +273,10 @@ local function triangle(bridge: Framework): (boolean?) -> ()
 		end
 		return s
 	end)
-	local callCounter = { count = 0 }
+	local callCount = 0
 	bridge.effect(function()
 		sum.read()
-		callCounter.count += 1
+		callCount += 1
 	end)
 	return function()
 		local constant = width * (width + 1) // 2
@@ -277,18 +285,19 @@ local function triangle(bridge: Framework): (boolean?) -> ()
 		end)
 		expect(sum.read() == constant, "triangle baseline")
 		local atleast = 100
-		callCounter.count = 0
+		callCount = 0
 		for i = 0, 99 do
 			bridge.withBatch(function()
 				head.write(i)
 			end)
 			expect(sum.read() == constant - width + i * width, "triangle sum")
 		end
-		expectFloor("triangle", callCounter.count, atleast)
-	end
+		expectFloor("triangle", callCount, atleast)
+	end,
+		nil
 end
 
-local function unstable(bridge: Framework): (boolean?) -> ()
+local function unstable(bridge: Framework): (() -> (), (() -> ())?)
 	local head = bridge.signal(0)
 	local double = bridge.computed(function()
 		return head.read() * 2
@@ -303,28 +312,27 @@ local function unstable(bridge: Framework): (boolean?) -> ()
 		end
 		return result
 	end)
-	local callCounter = { count = 0 }
+	local callCount = 0
 	bridge.effect(function()
 		current.read()
-		callCounter.count += 1
+		callCount += 1
 	end)
-	return function(verify: boolean?)
+	return function()
 		bridge.withBatch(function()
 			head.write(1)
 		end)
 		expect(current.read() == 40, "unstable baseline")
 		local atleast = 100
-		callCounter.count = 0
+		callCount = 0
 		for i = 0, 99 do
 			bridge.withBatch(function()
 				head.write(i)
 			end)
 			-- upstream reads nothing here (its per-iteration assert is commented out)
 		end
-		expectFloor("unstable", callCounter.count, atleast)
-		if verify then
-			expect(current.read() == 3960, "unstable final")
-		end
+		expectFloor("unstable", callCount, atleast)
+	end, function()
+		expect(current.read() == 3960, "unstable final")
 	end
 end
 
@@ -344,7 +352,7 @@ end
 
 local numbers = { 0, 1, 2, 3, 4 }
 
-local function mol(bridge: Framework): (boolean?) -> ()
+local function mol(bridge: Framework): (() -> (), (() -> ())?)
 	local res: { number } = {}
 	local A = bridge.signal(0)
 	local B = bridge.signal(0)
@@ -381,7 +389,7 @@ local function mol(bridge: Framework): (boolean?) -> ()
 		table.insert(res, hard(F.read(), "J"))
 	end)
 	local i = 0
-	return function(verify: boolean?)
+	return function()
 		i += 1
 		table.clear(res)
 		bridge.withBatch(function()
@@ -392,16 +400,15 @@ local function mol(bridge: Framework): (boolean?) -> ()
 			A.write(2 + i * 2)
 			B.write(2)
 		end)
-		if verify then
-			expect(F.read() == 1599, "mol F")
-			expect(G.read() == 1604, "mol G")
-		end
+	end, function()
+		expect(F.read() == 1599, "mol F")
+		expect(G.read() == 1604, "mol G")
 	end
 end
 
 type KairoDef = {
 	name: string,
-	fn: (Framework) -> (boolean?) -> (),
+	fn: KairoFn,
 	effects: number?,
 }
 
@@ -422,10 +429,13 @@ local cases: { KairoDef } = {
 local ITERS = 50 -- iterations per timed run (upstream: 500); reported per iteration
 
 -- Builds the graph and runs upstream's three warm-up iterations.
-local function warm(bridge: Framework, fn: (Framework) -> (boolean?) -> (), enforceDeadline: boolean): (boolean?) -> ()
+local function warm(bridge: Framework, fn: KairoFn, enforceDeadline: boolean): (() -> (), (() -> ())?)
 	local t0 = os.clock()
+	local verify: (() -> ())? = nil
 	local iter = bridge.withBuild(function()
-		return fn(bridge)
+		local runIter, checkFinal = fn(bridge)
+		verify = checkFinal
+		return runIter
 	end)
 	iter()
 	iter()
@@ -433,7 +443,7 @@ local function warm(bridge: Framework, fn: (Framework) -> (boolean?) -> (), enfo
 	if enforceDeadline then
 		harness.checkDeadline(os.clock() - t0, "warmup")
 	end
-	return iter
+	return iter, verify
 end
 
 local M: Types.Suite = { cases = {}, checks = {} }
@@ -448,15 +458,18 @@ for _, case in cases do
 				warm(bridge, fn, true) -- upstream's warm-up round
 				bridge.cleanup()
 				harness.gc()
-				local iter = warm(bridge, fn, true)
+				local iter, verify = warm(bridge, fn, true)
 				local secs = harness.fastest(10, function()
 					local t0 = os.clock()
 					for _ = 1, ITERS do
 						iter()
 					end
-					return os.clock() - t0
+					local elapsed = os.clock() - t0
+					if verify then
+						verify()
+					end
+					return elapsed
 				end)
-				iter(true)
 				return secs / ITERS
 			end)
 		end,
@@ -476,13 +489,22 @@ for _, case in cases do
 		run = function(bridge: Framework)
 			local initialEffects = 0
 			local _, effect = harness.count(bridge, function(counted, reset)
+				local verify: (() -> ())? = nil
 				local iter = counted.withBuild(function()
-					return fn(counted)
+					local runIter, checkFinal = fn(counted)
+					verify = checkFinal
+					return runIter
 				end)
-				iter(true)
+				iter()
+				if verify then
+					verify()
+				end
 				local _, initE = reset()
 				initialEffects = initE
-				iter(true) -- a second pass catches state carried between iterations
+				iter() -- a second pass catches state carried between iterations
+				if verify then
+					verify()
+				end
 			end)
 			expectFloor(`{case.name} (build)`, initialEffects, 1)
 			if case.effects then

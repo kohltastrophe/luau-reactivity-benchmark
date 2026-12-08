@@ -98,8 +98,12 @@ function parseValue(k: string, v: string): string | number {
 function table(name: string): Config[] {
   const start = luau.indexOf(`local ${name}`);
   if (start === -1) throw new Error(`missing table ${name} in dynamic.luau`);
-  const openBrace = luau.indexOf("=\n", start) !== -1 ? luau.indexOf("{", luau.indexOf("=", start)) : luau.indexOf("{", start);
-  const block = luau.slice(openBrace, luau.indexOf("\n}", openBrace));
+  const eq = luau.indexOf("=", start);
+  const openBrace = eq >= 0 ? luau.indexOf("{", eq) : -1;
+  if (openBrace === -1) throw new Error(`missing opening brace for ${name} in dynamic.luau`);
+  const closeBrace = luau.indexOf("\n}", openBrace);
+  if (closeBrace === -1) throw new Error(`missing closing brace for ${name} in dynamic.luau`);
+  const block = luau.slice(openBrace, closeBrace);
   const configs: Config[] = [];
   for (const rawLine of block.split("\n")) {
     const line = rawLine.replace(/--.*$/, "").trim();

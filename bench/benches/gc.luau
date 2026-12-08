@@ -46,9 +46,11 @@ local function collect(): number
 end
 
 local function warm(bridge: Framework)
+	local t0 = os.clock()
 	build(bridge)
 	bridge.cleanup()
 	harness.gc()
+	harness.checkDeadline(os.clock() - t0, "warmup")
 end
 
 -- Deterministic in a fresh process:
@@ -186,10 +188,10 @@ local checks: { Types.Check } = {
 		run = function(bridge: Framework)
 			local stats = measureMemory(bridge, 200, 2)
 			harness.expect(stats.N == 200, "memory N")
-			harness.expect(stats.liveKB >= 0 and stats.liveKB < math.huge, "memory liveKB")
+			harness.expect(stats.liveKB > 0 and stats.liveKB < math.huge, "memory liveKB")
 			harness.expect(stats.retainedKB >= 0 and stats.retainedKB < math.huge, "memory retainedKB")
 			harness.expect(stats.steadyKB >= 0 and stats.steadyKB < math.huge, "memory steadyKB")
-			harness.expect(stats.bytesPerNode >= 0 and stats.bytesPerNode < math.huge, "memory bytesPerNode")
+			harness.expect(stats.bytesPerNode > 0 and stats.bytesPerNode < math.huge, "memory bytesPerNode")
 		end,
 	},
 }

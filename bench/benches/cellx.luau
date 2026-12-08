@@ -85,12 +85,13 @@ for _, layers in { 1000, 2500 } do
 		name = name,
 		-- upstream times each run from a fresh build and reports their total; this reports the mean
 		run = function(bridge: Framework): number
-			local warmT0 = os.clock()
-			harness.withCleanup(bridge, function()
-				build(bridge, layers)() -- upstream's warm-up run
-				return nil
+			local warmSecs = harness.withCleanup(bridge, function()
+				local propagate = build(bridge, layers) -- upstream's warm-up run
+				local t0 = os.clock()
+				propagate()
+				return os.clock() - t0
 			end)
-			harness.checkDeadline(os.clock() - warmT0, "warmup")
+			harness.checkDeadline(warmSecs, "warmup")
 			return harness.mean(10, function()
 				return harness.withCleanup(bridge, function()
 					local propagate = build(bridge, layers)
@@ -98,7 +99,6 @@ for _, layers in { 1000, 2500 } do
 					local t0 = os.clock()
 					local before, after = propagate()
 					local secs = os.clock() - t0
-					bridge.cleanup()
 					expectLeaves(before, after) -- upstream asserts the timed runs' values too
 					return secs
 				end)

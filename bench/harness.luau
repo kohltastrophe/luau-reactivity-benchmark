@@ -54,10 +54,11 @@ end
 
 function M.withCleanup<T>(bridge: Framework, fn: () -> T): T
 	local ok, res = pcall(fn)
-	bridge.cleanup()
 	if not ok then
+		pcall(bridge.cleanup)
 		error(res, 0)
 	end
+	bridge.cleanup()
 	return res
 end
 
@@ -199,15 +200,17 @@ function M.json(v: any): string
 		end
 		local parts: { string } = {}
 		local n = #tbl
-		if n > 0 and tbl[1] ~= nil and next(tbl, n) == nil then
-			local isArray = true
-			for idx = 2, n do
-				if tbl[idx] == nil then
+		local isArray = n > 0
+		if isArray then
+			local count = 0
+			for k in tbl do
+				if type(k) ~= "number" or k < 1 or k > n or k % 1 ~= 0 then
 					isArray = false
 					break
 				end
+				count += 1
 			end
-			if isArray then
+			if isArray and count == n then
 				for idx = 1, n do
 					parts[idx] = M.json(tbl[idx])
 				end

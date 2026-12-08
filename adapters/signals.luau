@@ -3,9 +3,8 @@
 local Types = require("./types")
 
 -- Outside Roblox, `game:DefineFastFlag` throws and SignalsFlags enables debug flags by default,
--- wrapping every batch and effect in `xpcall` + `debug.traceback`. Reset them to `false` to match Roblox.
+-- wrapping every batch and effect in `xpcall` + `debug.traceback`. Reset it to `false` to match Roblox.
 local flags = require("@signals.SignalsFlags")
-flags.SignalsReactUseMutableSource = false
 flags.SignalsSchedulerResetStateAfterErrors = false
 
 local Signals = require("@signals.Signals")
@@ -78,8 +77,9 @@ local M: Framework = {
 		if list then
 			table.insert(list, createEffect(scopedEffect(fn)))
 		else
-			local created: { Signals.dispose } = { createEffect(scopedEffect(fn)) }
+			local created: { Signals.dispose } = {}
 			effects = created
+			table.insert(created, createEffect(scopedEffect(fn)))
 		end
 	end,
 	withBatch = batch,

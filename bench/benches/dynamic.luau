@@ -128,7 +128,7 @@ local function runGraph(graph: Graph, iterations: number, bridge: Framework, enf
 		for _, leaf in readLeaves do
 			leaf.read()
 		end
-		if deadline and os.clock() > deadline then
+		if deadline and (i % 64 == 63 or iterations <= 2000) and os.clock() > deadline then
 			harness.fail("timeout", "dynamic deadline exceeded")
 		end
 	end
@@ -229,20 +229,19 @@ for _, config in configs do
 	table.insert(M.cases, {
 		name = name,
 		run = function(bridge: Framework): number
-			local sum = 0
-			local secs = harness.withCleanup(bridge, function()
+			return harness.withCleanup(bridge, function()
 				local graph = makeGraph(bridge, config)
 				for _ = 1, 3 do -- upstream's warm-up runs
 					runGraph(graph, config.iterations, bridge, true)
 				end
 				return harness.fastest(5, function()
 					local t0 = os.clock()
-					sum = runGraph(graph, config.iterations, bridge, true)
-					return os.clock() - t0
+					local sum = runGraph(graph, config.iterations, bridge, true)
+					local secs = os.clock() - t0
+					expectSum(sum, config) -- upstream verifies the timed runs' sum; every run ends on the same one
+					return secs
 				end)
 			end)
-			expectSum(sum, config) -- upstream verifies the timed runs' sum; every run ends on the same one
-			return secs
 		end,
 		-- one steady-state run: the first after a build writes one source its current value
 		evals = function(bridge: Framework): number

@@ -15,27 +15,21 @@ local doCleanup = require("@fusion/Memory/doCleanup")
 -- enough times to trip that timer, so relax it to let acyclic graphs run to completion.
 External.safetyTimerMultiplier = 1e9
 
-local function throwNonFatal(errorString: string): ()
-	error(errorString, 0)
-end
-
-local function noopWarn(_errorString: string) end
-
-local function runImmediate(resume: () -> ())
-	resume()
-end
-
-local function noop() end
-
 -- Synchronous scheduler stub. Non-fatal errors throw so broken bench bodies fail the run.
 local provider: FusionTypes.ExternalProvider = {
 	policies = { allowWebLinks = false },
-	logErrorNonFatal = throwNonFatal,
-	logWarn = noopWarn,
-	doTaskImmediate = runImmediate,
-	doTaskDeferred = runImmediate,
-	startScheduler = noop,
-	stopScheduler = noop,
+	logErrorNonFatal = function(errorString: string): ()
+		error(errorString, 0)
+	end,
+	logWarn = function(_errorString: string) end,
+	doTaskImmediate = function(resume: () -> ())
+		resume()
+	end,
+	doTaskDeferred = function(resume: () -> ())
+		resume()
+	end,
+	startScheduler = function() end,
+	stopScheduler = function() end,
 }
 External.setExternalProvider(provider)
 
@@ -44,7 +38,7 @@ type Signal = Types.Signal
 type Framework = Types.Framework
 
 local scope: FusionTypes.Scope<{}>? = nil
-local currentUse: FusionTypes.Use? = nil
+local currentUse: ((FusionTypes.StateObject<any>) -> any)? = nil
 
 local function getScope(): FusionTypes.Scope<{}>
 	local s = scope
@@ -63,15 +57,13 @@ local function readState(node: FusionTypes.StateObject<any>): any
 	return peek(node)
 end
 
--- Wrap a computed callback so its `node.read()` calls subscribe through Fusion's `use`.
-local function tracked(fn: () -> any): (FusionTypes.Use, FusionTypes.Scope<{}>) -> any
-	return function(use: FusionTypes.Use): any
-		local prev = currentUse
-		currentUse = use
-		local res = fn()
-		currentUse = prev
-		return res
-	end
+-- Run a callback with `currentUse` bound so `node.read()` subscribes through Fusion's `use`.
+local function runWithUse(use: FusionTypes.Use, fn: () -> ...any): any
+	local prev = currentUse
+	currentUse = use
+	local res = fn()
+	currentUse = prev
+	return res
 end
 
 local function cleanup() -- Fusion errors on cleaning a scope twice
@@ -96,7 +88,9 @@ local M: Framework = {
 		}
 	end,
 	computed = function(fn: () -> any): ComputedNode
-		local node = Computed(getScope(), tracked(fn))
+		local node = Computed(getScope(), function(use: FusionTypes.Use): any
+			return runWithUse(use, fn)
+		end)
 		return {
 			read = function()
 				return readState(node)
@@ -111,10 +105,7 @@ local M: Framework = {
 		Observer(
 			s,
 			Computed(s, function(use: FusionTypes.Use)
-				local prev = currentUse
-				currentUse = use
-				fn()
-				currentUse = prev
+				runWithUse(use, fn)
 				runs += 1
 				return runs
 			end)

@@ -7,6 +7,8 @@ local Compat = require("@flux/Compat")
 type Computed = Types.Computed
 type Signal = Types.Signal
 type Framework = Types.Framework
+-- Structural scope handle for Old Solver parity (Flux 0.6.0's `Flux.Scope` uses `read` fields).
+type Scope = { Destroy: (self: unknown) -> () }
 
 -- Record suppressed effect errors during flush() and raise them once flush() finishes resetting its state.
 local pendingError: string? = nil
@@ -20,9 +22,11 @@ local createSignal = Flux.createSignal
 local createMemo = Flux.createMemo
 local createEffect = Flux.createEffect
 local flush = Flux.flush
-local createScope = (Flux.scope :: unknown) :: <T>(fn: () -> T) -> (Flux.Node<any>, T)
+-- Narrow Flux.scope's overloaded intersection to the value-returning branch.
+local createScope = (Flux.scope :: unknown) :: <T>(fn: (Scope) -> T) -> (Scope, T)
+local tryCall = (pcall :: unknown) :: (fn: () -> ()) -> (boolean, any)
 
-local scope: Flux.Node<any>? = nil
+local scope: Scope? = nil
 local batchDepth = 0
 
 local function cleanup()
@@ -68,12 +72,16 @@ local M: Framework = {
 		end
 		batchDepth = 0
 		pendingError = nil
-		local s, result = createScope(function()
+		local s, result = createScope(function(_s)
 			return fn()
 		end)
 		scope = s
 		if pendingError == nil then
-			flush()
+			local ok, flushErr = tryCall(flush)
+			if not ok then
+				cleanup()
+				error(flushErr, 0)
+			end
 		end
 		local err = pendingError
 		if err ~= nil then

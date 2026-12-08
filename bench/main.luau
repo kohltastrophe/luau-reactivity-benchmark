@@ -99,7 +99,10 @@ local function checkContract(bridge: Framework)
 			built.sig.write(nil)
 		end)
 		harness.expect(built.sig.read() == nil, "signal.write(nil) did not store nil")
-		harness.expect(built.derived.read() == -1 and lastObserved == -1, "nil write did not propagate")
+		harness.expect(
+			effectRuns == 3 and built.derived.read() == -1 and lastObserved == -1,
+			"nil write did not propagate"
+		)
 
 		bridge.cleanup()
 		bridge.cleanup()
@@ -108,34 +111,41 @@ local function checkContract(bridge: Framework)
 		end)
 		harness.expect(effectRuns == 3, "disposed effect ran after cleanup")
 
-		local okBuild = pcall(function()
+		local okBuild, errBuild = pcall(function(): any
 			bridge.withBuild(function()
 				bridge.effect(function()
 					error("contract build error", 0)
 				end)
 				return nil
 			end)
+			return nil
 		end)
-		pcall(bridge.cleanup)
-		harness.expect(not okBuild, "effect error inside withBuild did not propagate")
+		harness.expect(
+			not okBuild and string.find(tostring(errBuild), "contract build error", 1, true) ~= nil,
+			"effect error inside withBuild did not propagate"
+		)
+		bridge.cleanup()
 
 		-- Run withBatch error last: adapters without scheduler state-reset flags may remain latched after a throw.
-		local okBatch = pcall(function()
-			local trigger = bridge.signal(0)
-			bridge.withBuild(function()
-				bridge.effect(function()
-					if trigger.read() > 0 then
-						error("contract batch error", 0)
-					end
-				end)
-				return nil
+		local trigger = bridge.withBuild(function()
+			local s = bridge.signal(0)
+			bridge.effect(function()
+				if s.read() > 0 then
+					error("contract batch error", 0)
+				end
 			end)
+			return s
+		end)
+		local okBatch, errBatch = pcall(function(): any
 			bridge.withBatch(function()
 				trigger.write(1)
 			end)
+			return nil
 		end)
-		pcall(bridge.cleanup)
-		harness.expect(not okBatch, "effect error inside withBatch did not propagate")
+		harness.expect(
+			not okBatch and string.find(tostring(errBatch), "contract batch error", 1, true) ~= nil,
+			"effect error inside withBatch did not propagate"
+		)
 		return nil
 	end)
 end
@@ -237,16 +247,7 @@ else
 		end
 	elseif command == "evals" then
 		local entry = requireIndex(benches, i, "evals")
-		if entry.evals then
-			local ok, evals = pcall(entry.evals, bridge)
-			if not ok then
-				pcall(bridge.cleanup)
-				error(evals, 0)
-			end
-			result = evals
-		else
-			result = nil
-		end
+		result = if entry.evals then entry.evals(bridge) else nil
 	elseif command == "check" then
 		local entry = requireIndex(checks, i, "check")
 		local ok, err = pcall(entry.run :: (Framework) -> ...unknown, bridge)
