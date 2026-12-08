@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Render `bench/results.json` and `bench/memory.json` to `chart.svg` and `chart-small.svg`.
 
-Called automatically by `benchmark.py`, or run standalone (`python3 chart.py [--flag FLAG]`) to re-render
-from existing JSON results.
+Called automatically by `benchmark.py`, or run standalone (`python3 chart.py [--flag FLAG] [--cpu CPU]`) to
+re-render from existing JSON results.
 """
 
 from __future__ import annotations
@@ -15,6 +15,10 @@ import json
 import math
 import os
 from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
 from typing import Any
 
 import assemble
@@ -40,9 +44,6 @@ SUITE_TITLES: dict[str, tuple[str, str]] = {
     "dynamic": ("dynamic graph", "static + runtime-varying dependencies"),
     "sbench": ("sbench", "create / update throughput"),
     "gc": ("teardown & GC", "dispose cost, reclaim time, and live-graph tracing time"),
-}
-SUITE_UNITS: dict[str, int] = {
-    "kairo": 50,
 }
 
 # ---- geometry ------------------------------------------------------------------
@@ -81,6 +82,24 @@ class Canvas:
     front: list[str] = field(default_factory=list)
     behind: list[str] = field(default_factory=list)
     group_index: int = 0
+
+
+@dataclass(frozen=True)
+class _RenderCtx:
+    layout: Layout
+    frameworks: tuple[str, ...]
+    colors: dict[str, str]
+    charge: float
+    complete_rows: int
+    total_rows: int
+
+
+@dataclass(frozen=True)
+class _MemorySpec:
+    rowname: str
+    field_name: str
+    fmt: Callable[[float], str]
+    cap_kb: float | None = None
 
 
 def make_layout(in_gha: bool | None = None) -> Layout:
@@ -170,7 +189,8 @@ def fastest(group: dict[str, dict[str, Any]]) -> float | None:
     return min((float(r["seconds"]) for r in group.values() if r["seconds"] is not None), default=None)
 
 
-def _safe_ratio(value: float, baseline: float) -> float:
+def safe_ratio(value: float, baseline: float) -> float:
+    """Divide `value` by `baseline`, clamping non-positive numbers to `1e-9`."""
     denom = baseline if baseline > 0 else 1e-9
     num = value if value > 0 else 1e-9
     return num / denom
@@ -188,7 +208,7 @@ def geomeans(order: Sequence[RowKey], data: GroupedRows) -> tuple[dict[str, floa
         for fw, row in data[key].items():
             secs = row["seconds"]
             charged = float(secs) if secs is not None else float(row["cap"])
-            logs[fw].append(math.log(_safe_ratio(charged, best)))
+            logs[fw].append(math.log(safe_ratio(charged, best)))
     return {fw: math.exp(sum(xs) / len(xs)) if xs else None for fw, xs in logs.items()}, counted
 
 
@@ -233,6 +253,49 @@ def fmt_kb(kb: float) -> str:
     if kb < 10:
         return f"{kb:.1f} KB"
     return f"{kb:.0f} KB"
+
+
+def read_cpu_model() -> str:
+    """Detect the host CPU model name (Linux `/proc/cpuinfo`, macOS `sysctl`, or `platform`)."""
+    cpuinfo = Path("/proc/cpuinfo")
+    try:
+        text = cpuinfo.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        if line.lower().startswith("model name"):
+            _, _, rhs = line.partition(":")
+            if val := rhs.strip():
+                return val
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.check_output(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2,
+            ).strip()
+        except (OSError, subprocess.SubprocessError):
+            # Fall back to platform metadata when sysctl is unavailable.
+            out = ""
+        if out:
+            return out
+    return platform.processor() or platform.machine()
+
+
+def format_cpu(raw: str) -> str:
+    """Shorten a raw CPU model string for the chart subtitle."""
+    cpu = raw.replace("(R)", "").replace("(TM)", "")
+    cpu = re.sub(r"\b\d+-Core Processor\b", "", cpu, flags=re.IGNORECASE)
+    cpu = re.sub(r"\bProcessor\b", "", cpu, flags=re.IGNORECASE)
+    cpu = re.sub(r"\s*@\s*[\d.]+\s*[GM]Hz\b.*$", "", cpu, flags=re.IGNORECASE)
+    cpu = re.sub(r"\bCPU\b", "", cpu, flags=re.IGNORECASE)
+    cpu = re.sub(r"\bw/\s+.*$", "", cpu, flags=re.IGNORECASE)
+    cpu = re.sub(r"\s+", " ", cpu).strip()
+    if len(cpu) > 28:
+        head = cpu[:29]
+        cpu = head.rsplit(" ", 1)[0].rstrip() if " " in head else cpu[:28].rstrip()
+    return cpu
 
 
 def _oklch_to_hex(L: float, C: float, H: float) -> str:
@@ -298,7 +361,7 @@ def _draw_bar_label(
     evals: float | None = None,
 ) -> None:
     cy = by + BAR_H / 2 + 3.3
-    extra = f" · {fmt_evals(evals)}" if evals else ""
+    extra = f" · {fmt_evals(evals)}" if evals is not None else ""
     text = f"{fw} {mult} {amount}{extra}" if mult else f"{fw} {amount}{extra}"
     inside = w > 18 + 4.3 * len(text)
     if inside:
@@ -351,16 +414,23 @@ def _render_grid(layout: Layout, y_top: float, y_bottom: float) -> list[str]:
     ]
 
 
-def _render_header(canvas: Canvas, layout: Layout, flag: str, luau_version: str | None) -> float:
+def _render_header(
+    canvas: Canvas,
+    layout: Layout,
+    flag: str,
+    luau_version: str | None,
+    cpu: str = "",
+) -> float:
     canvas.front.append(
         f'<text x="{layout.m_l}" y="{16 + layout.m_t}" font-size="23" font-weight="800" class="tt">'
         "Luau reactivity benchmark</text>"
     )
     luau_label = f"headless luau {esc(luau_version)} " if luau_version else "headless luau "
+    cpu_seg = f" · {esc(cpu)}" if cpu else ""
     canvas.front.append(
         f'<text x="{layout.m_l}" y="{37 + layout.m_t}" class="tm s125">{luau_label}'
         f'<tspan class="mono">{esc(flag)}</tspan>'
-        " · per-bench process isolation · normalized per row to the fastest (shorter = faster)</text>"
+        f"{cpu_seg} · process-isolated · normalized per row to fastest (shorter = faster)</text>"
     )
     y = 60 + layout.m_t
     for t in TICKS:
@@ -383,25 +453,21 @@ def _format_hero_name(fw: str) -> str:
 
 def _render_hero(
     canvas: Canvas,
-    layout: Layout,
+    ctx: _RenderCtx,
     axis_top: float,
-    frameworks: Sequence[str],
     geo: dict[str, float | None],
-    colors: dict[str, str],
-    complete_rows: int,
-    total_rows: int,
-    charge: float,
 ) -> float:
+    layout = ctx.layout
     y = axis_top + 18
     canvas.front.append(
         f'<text x="{layout.m_l}" y="{y}" class="tl b s11" letter-spacing="0.5">OVERALL · GEOMETRIC MEAN</text>'
     )
     canvas.front.append(
         f'<text x="{layout.x1}" y="{y}" class="tm e" font-size="10">'
-        f"over {complete_rows} of {total_rows} rows · DNF charged the {charge:g}s per-run deadline</text>"
+        f"over {ctx.complete_rows} of {ctx.total_rows} rows · DNF charged the {ctx.charge:g}s per-run deadline</text>"
     )
     y += 12
-    for fw in frameworks:
+    for fw in ctx.frameworks:
         g = geo[fw]
         cy = y + HERO_BAR_H / 2 + 4.5
         canvas.front.append(
@@ -413,7 +479,7 @@ def _render_hero(
                 f'<text x="{layout.x0 + 10}" y="{cy:.1f}" class="dnf s125">DNF</text>'
             )
         else:
-            w = _draw_bar(canvas, layout, y, colors[fw], g, HERO_BAR_H, 4)
+            w = _draw_bar(canvas, layout, y, ctx.colors[fw], g, HERO_BAR_H, 4)
             label = f"{g:.2f}×"
             if w > 18 + 7.2 * len(label):
                 canvas.front.append(f'<text x="{layout.x0 + 10}" y="{cy:.1f}" class="tw b s125">{label}</text>')
@@ -425,16 +491,15 @@ def _render_hero(
 
 def _render_benchmark_group(
     canvas: Canvas,
-    layout: Layout,
+    ctx: _RenderCtx,
     y: float,
     key: RowKey,
     group: dict[str, dict[str, Any]],
-    frameworks: Sequence[str],
-    colors: dict[str, str],
 ) -> float:
-    present = [fw for fw in frameworks if fw in group]
+    present = [fw for fw in ctx.frameworks if fw in group]
     if not present:
         return y
+    layout = ctx.layout
     best = fastest(group)
     gh = _draw_group_head(canvas, layout, y, len(present), key[1], fmt_ms(best) if best is not None else "")
     by = y
@@ -449,8 +514,8 @@ def _render_benchmark_group(
                 f'class="dnf s93">{esc(fw)} · DNF ({esc(reason)})</text>'
             )
         else:
-            rel = _safe_ratio(float(secs), best)
-            w = _draw_bar(canvas, layout, by, colors[fw], rel)
+            rel = safe_ratio(float(secs), best)
+            w = _draw_bar(canvas, layout, by, ctx.colors[fw], rel)
             _draw_bar_label(canvas, layout, by, fw, fmt_mult(rel), fmt_ms(float(secs)), w, row.get("evals"))
         by += BAR_H + BAR_GAP
     return y + gh + GROUP_PAD
@@ -458,24 +523,22 @@ def _render_benchmark_group(
 
 def _render_suites(
     canvas: Canvas,
-    layout: Layout,
+    ctx: _RenderCtx,
     y: float,
     order: Sequence[RowKey],
     data: GroupedRows,
-    frameworks: Sequence[str],
-    colors: dict[str, str],
 ) -> float:
     suites: dict[str, list[RowKey]] = {}
     for key in order:
         suites.setdefault(key[0], []).append(key)
 
     y += 12
-    canvas.front.append(f'<text x="{layout.m_l}" y="{y}" class="tl b s11" letter-spacing="0.5">PER-BENCHMARK</text>')
+    canvas.front.append(f'<text x="{ctx.layout.m_l}" y="{y}" class="tl b s11" letter-spacing="0.5">PER-BENCHMARK</text>')
     y += 12
     for suite, keys in suites.items():
-        y = _draw_section_head(canvas, layout, y, *SUITE_TITLES.get(suite, (suite, "")))
+        y = _draw_section_head(canvas, ctx.layout, y, *SUITE_TITLES.get(suite, (suite, "")))
         for key in keys:
-            y = _render_benchmark_group(canvas, layout, y, key, data[key], frameworks, colors)
+            y = _render_benchmark_group(canvas, ctx, y, key, data[key])
         y += 8
     return y
 
@@ -507,41 +570,35 @@ def _retention_cap_kb(mem: dict[str, dict[str, Any]], present: Sequence[str], un
 
 def _render_memory_row(
     canvas: Canvas,
-    layout: Layout,
+    ctx: _RenderCtx,
     y: float,
-    rowname: str,
-    field_name: str,
-    fmt: Callable[[float], str],
-    cap_kb: float | None,
-    mem: dict[str, dict[str, Any]],
-    present: Sequence[str],
-    colors: dict[str, str],
+    spec: _MemorySpec,
+    entries: dict[str, dict[str, Any]],
 ) -> float:
-    vals = {fw: mem[fw].get(field_name) for fw in present}
-    relative = cap_kb is None
+    vals = {fw: stats.get(spec.field_name) for fw, stats in entries.items()}
     best = (
         min((float(v) for v in vals.values() if v is not None and float(v) > 0), default=None)
-        if relative
+        if spec.cap_kb is None
         else None
     )
-    gh = _draw_group_head(canvas, layout, y, len(present), rowname, fmt(best) if best is not None else "")
+    layout = ctx.layout
+    gh = _draw_group_head(canvas, layout, y, len(entries), spec.rowname, spec.fmt(best) if best is not None else "")
     by = y
-    for fw in present:
+    for fw in entries:
         raw = vals[fw]
         v = float(raw) if raw is not None else None
-        if relative:
+        if spec.cap_kb is None:
             rel = v / best if (v is not None and v > 0 and best) else 0.0
         else:
-            assert cap_kb is not None
-            rel = (v / cap_kb) * MAX_REL if (v is not None and v > 0 and cap_kb > 0) else 0.0
-        w = _draw_bar(canvas, layout, by, colors[fw], rel)
+            rel = (v / spec.cap_kb) * MAX_REL if (v is not None and v > 0 and spec.cap_kb > 0) else 0.0
+        w = _draw_bar(canvas, layout, by, ctx.colors[fw], rel)
         _draw_bar_label(
             canvas,
             layout,
             by,
             fw,
-            fmt_mult(rel) if best is not None else "",
-            fmt(v) if v is not None else "n/a",
+            fmt_mult(rel) if (best is not None and v is not None and v > 0) else "",
+            spec.fmt(v) if v is not None else "n/a",
             w,
         )
         by += BAR_H + BAR_GAP
@@ -550,20 +607,19 @@ def _render_memory_row(
 
 def _render_memory(
     canvas: Canvas,
-    layout: Layout,
+    ctx: _RenderCtx,
     y: float,
     mem: dict[str, dict[str, Any]],
-    frameworks: Sequence[str],
-    colors: dict[str, str],
 ) -> tuple[float, float]:
-    present = [fw for fw in frameworks if fw in mem and isinstance(mem[fw], dict)]
-    if not present:
+    entries = {fw: mem[fw] for fw in ctx.frameworks if fw in mem and isinstance(mem[fw], dict)}
+    if not entries:
         return y, y - 4
-    units = int(mem[present[0]].get("N") or 20000)
-    cap_kb = _retention_cap_kb(mem, present, units)
+    present = tuple(entries)
+    units = int(entries[present[0]].get("N") or 20000)
+    cap_kb = _retention_cap_kb(entries, present, units)
     y = _draw_section_head(
         canvas,
-        layout,
+        ctx.layout,
         y,
         "memory",
         f"{3 * units // 1000}k-node graph · footprint ×leanest, "
@@ -571,14 +627,14 @@ def _render_memory(
         "excluded from the overall geometric mean",
     )
     grid_bottom = y - 4
-    specs: tuple[tuple[str, str, Callable[[float], str], float | None], ...] = (
-        ("node footprint", "bytesPerNode", lambda b: f"{b:.0f} B", None),
-        ("build retained", "retainedKB", fmt_kb, cap_kb),
-        ("steady retained", "steadyKB", fmt_kb, cap_kb),
+    specs = (
+        _MemorySpec("node footprint", "bytesPerNode", lambda b: f"{b:.0f} B"),
+        _MemorySpec("build retained", "retainedKB", fmt_kb, cap_kb),
+        _MemorySpec("steady retained", "steadyKB", fmt_kb, cap_kb),
     )
-    for rowname, field_name, fmt, row_cap in specs:
-        y = _render_memory_row(canvas, layout, y, rowname, field_name, fmt, row_cap, mem, present, colors)
-        if row_cap is None:
+    for spec in specs:
+        y = _render_memory_row(canvas, ctx, y, spec, entries)
+        if spec.cap_kb is None:
             grid_bottom = y - GROUP_PAD + 4
     return y + 8, grid_bottom
 
@@ -592,7 +648,7 @@ def _render_footer(layout: Layout, total_h: float, charge: float, detail: bool) 
     )
     return (
         f'<text x="{layout.m_l}" y="{total_h - 39}" class="tm s95">'
-        f'Port of <a href="https://github.com/milomg/js-reactivity-benchmark" class="lnk">'
+        f'Port of <a href="https://github.com/milomg/js-reactivity-benchmark" class="lnk" target="_blank">'
         "milomg/js-reactivity-benchmark</a> · normalized per row to the fastest "
         "framework (1.0×, shorter = faster) · process-isolated, upstream's warm-ups and fastest-of-N (cellx: mean).</text>"
         f'<text x="{layout.m_l}" y="{total_h - 25}" class="tm s95">'
@@ -608,24 +664,38 @@ def render_svg_pair(
     flag: str = "-O2",
     in_gha: bool | None = None,
     luau_version: str | None = None,
+    cpu: str | None = None,
+    deadline: float | None = None,
 ) -> tuple[str, str, int]:
     """Render `(full_svg, small_svg, total_height)` in memory from parsed rows and memory stats."""
     layout = make_layout(in_gha)
     version = os.environ.get("LUAU_VERSION") if luau_version is None else luau_version
+    raw_cpu = (os.environ.get("BENCH_CPU") or read_cpu_model()) if cpu is None else cpu
+    cpu_label = format_cpu(raw_cpu) if raw_cpu else ""
     order, data = group_rows(rows)
     geo, complete_rows = geomeans(order, data)
-    frameworks = ranked(geo)
+    frameworks = tuple(ranked(geo))
     colors = dict(zip(frameworks, rainbow(len(frameworks))))
-    charge = max(
-        (float(r["cap"]) * SUITE_UNITS.get(r["suite"], 1) for g in data.values() for r in g.values()),
-        default=8.0,
+    charge = (
+        float(deadline)
+        if deadline is not None
+        else max(
+            (float(r["cap"]) for g in data.values() for r in g.values() if r["suite"] != "kairo"),
+            default=8.0,
+        )
+    )
+    ctx = _RenderCtx(
+        layout=layout,
+        frameworks=frameworks,
+        colors=colors,
+        charge=charge,
+        complete_rows=complete_rows,
+        total_rows=len(order),
     )
 
     hero_canvas = Canvas()
-    axis_top = _render_header(hero_canvas, layout, flag, version)
-    hero_bottom = _render_hero(
-        hero_canvas, layout, axis_top, frameworks, geo, colors, complete_rows, len(order), charge
-    )
+    axis_top = _render_header(hero_canvas, layout, flag, version, cpu_label)
+    hero_bottom = _render_hero(hero_canvas, ctx, axis_top, geo)
 
     small_grid = _render_grid(layout, axis_top + 2, hero_bottom - 4)
     small_h = int(hero_bottom + 60)
@@ -636,8 +706,8 @@ def render_svg_pair(
     )
 
     full_canvas = Canvas(front=list(hero_canvas.front), behind=list(hero_canvas.behind))
-    suites_bottom = _render_suites(full_canvas, layout, hero_bottom, order, data, frameworks, colors)
-    final_y, grid_bottom = _render_memory(full_canvas, layout, suites_bottom, mem, frameworks, colors)
+    suites_bottom = _render_suites(full_canvas, ctx, hero_bottom, order, data)
+    final_y, grid_bottom = _render_memory(full_canvas, ctx, suites_bottom, mem)
     full_grid = _render_grid(layout, axis_top + 2, grid_bottom)
 
     total_h = int(final_y + 60)
@@ -658,28 +728,30 @@ def render_from_data(
     flag: str = "-O2",
     out_path: Path | str = OUT,
     out_small_path: Path | str = OUT_SMALL,
+    cpu: str | None = None,
+    deadline: float | None = None,
 ) -> None:
     """Render and write `chart.svg` and `chart-small.svg` from in-memory rows and memory data."""
-    full_svg, small_svg, total_h = render_svg_pair(rows, mem, flag=flag)
+    full_svg, small_svg, total_h = render_svg_pair(rows, mem, flag=flag, cpu=cpu, deadline=deadline)
     Path(out_small_path).write_text(small_svg, encoding="utf-8")
     Path(out_path).write_text(full_svg, encoding="utf-8")
     bench_count = len({(r["suite"], r["test"]) for r in rows})
     print(f"wrote {out_path} ({W}x{total_h}px, {bench_count} benchmarks)")
 
 
-def main(flag: str = "-O2") -> None:
+def main(flag: str = "-O2", cpu: str | None = None) -> None:
     """Load `bench/results.json` + `bench/memory.json` and render both SVG charts."""
     rows = json.loads(Path(RESULTS).read_text(encoding="utf-8"))
     mem = load_memory(MEMORY)
-    render_from_data(rows, mem, flag=flag)
+    render_from_data(rows, mem, flag=flag, cpu=cpu)
 
 
 def _cli(argv: Sequence[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("positional_flag", nargs="?", help="luau flag label for the subtitle (default -O2)")
-    ap.add_argument("--flag", default=None, help="luau flag label for the subtitle (default -O2)")
+    ap.add_argument("--flag", default="-O2", help="luau flag label for the subtitle (default -O2)")
+    ap.add_argument("--cpu", default=None, help="CPU model label for the subtitle (default: host CPU)")
     args = ap.parse_args(argv)
-    main(args.flag or args.positional_flag or "-O2")
+    main(args.flag, cpu=args.cpu)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -110,15 +111,63 @@ class AssembleTests(unittest.TestCase):
 
     def test_single_file_rojo_mount(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pkg = Path(tmp) / "pkg"
-            pkg.mkdir()
-            (pkg / "helper.luau").write_text("return 1\n", encoding="utf-8")
-            entry = pkg / "single.luau"
+            root = Path(tmp) / "src"
+            extra = Path(tmp) / "extra"
+            root.mkdir()
+            extra.mkdir()
+            (root / "helper.luau").write_text("return 1\n", encoding="utf-8")
+            entry = extra / "single.luau"
             entry.write_text("return require(script.Parent.helper)\n", encoding="utf-8")
-            mounts = {(): str(pkg), ("Single",): str(entry)}
+            mounts = {(): str(root), ("Single",): str(entry)}
             count = assemble._convert_tree(mounts)
             self.assertEqual(count, 1)
-            self.assertEqual(entry.read_text(encoding="utf-8"), 'return require("./helper")\n')
+            self.assertEqual(entry.read_text(encoding="utf-8"), 'return require("../src/helper")\n')
+            with self.assertRaises(ValueError):
+                assemble._fs_path(mounts, ["Single", "child"])
+
+    def test_convert_text_shadowing_multiline_block_comment_method_require_and_double_cast(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src_dir = Path(tmp) / "src"
+            (src_dir / "a").mkdir(parents=True)
+            (src_dir / "b").mkdir(parents=True)
+            (src_dir / "a" / "one.luau").write_text("return 1\n", encoding="utf-8")
+            (src_dir / "b" / "two.luau").write_text("return 2\n", encoding="utf-8")
+            (src_dir / "types.luau").write_text("return {}\n", encoding="utf-8")
+
+            mounts = {(): str(src_dir)}
+            code = "\n".join(
+                [
+                    "local dir = script.Parent.a",
+                    "local first = require(dir.one)",
+                    "local dir = script.Parent.b",
+                    "local second = require(dir.two)",
+                    "local dir = node.parent",
+                    "local kept_shadowed = dir.child",
+                    "local kept_shadowed_req = require(dir.two)",
+                    "const cdir = script.Parent.a",
+                    "const third = require(cdir.one)",
+                    "local root = script.Parent --[[ trailing",
+                    "block comment ]]",
+                    "local kept_dot = obj.require(root.types)",
+                    "local kept_colon = obj:require(root.types)",
+                    "local double_cast = require((root.types :: unknown) :: any)",
+                    "",
+                ]
+            )
+            rewritten, count = assemble._convert_text(code, str(src_dir), [], mounts, is_init=False)
+            self.assertEqual(count, 4)
+            self.assertIn('local first = require("./a/one")', rewritten)
+            self.assertIn('local second = require("./b/two")', rewritten)
+            self.assertIn("local kept_shadowed = dir.child", rewritten)
+            self.assertIn("local kept_shadowed_req = require(dir.two)", rewritten)
+            self.assertIn("const cdir = nil -- [headless] was: script.Parent.a", rewritten)
+            self.assertIn('const third = require("./a/one")', rewritten)
+            self.assertIn("local kept_dot = obj.require(root.types)", rewritten)
+            self.assertIn("local kept_colon = obj:require(root.types)", rewritten)
+            self.assertIn('local double_cast = require("./types")', rewritten)
+            masked = assemble._scan_luau(rewritten, mask_strings=True)
+            self.assertNotIn("block comment", masked)
+            self.assertNotIn("]]", masked)
 
     def test_alias_key_validation_and_package_meta_fallback(self) -> None:
         self.assertTrue(assemble._valid_alias_key("fusion"))
@@ -179,15 +228,20 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(benchmark.classify_check("wrong", True), "fail")
         self.assertEqual(benchmark.classify_check("error", True), "fail")
 
-    def test_parse_args_and_filtered_report_skips_writes(self) -> None:
+    def test_parse_args_and_main_filter_write_and_cpu_wiring(self) -> None:
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             benchmark.parse_args(["--passes", "0"])
 
-        args = benchmark.parse_args(["--filter", "flux", "vide", "--write"])
+        args = benchmark.parse_args(["--filter", "flux", "vide", "--write", "--cpu", "Apple M3"])
         self.assertEqual(args.filter, ["flux", "vide"])
         self.assertTrue(args.write)
+        self.assertEqual(args.cpu, "Apple M3")
 
-        benches = [{"key": "kairo/deep", "evals": True, "cap": 8}]
+        meta = {
+            "deadline": 12,
+            "benches": [{"key": "kairo/deep", "evals": True, "cap": 0.24}],
+            "checks": [],
+        }
         fake_best = {("flux", "kairo/deep"): {"status": "ok", "seconds": 0.01}}
         fake_evals = {("flux", "kairo/deep"): 100.0}
         fake_mem = {
@@ -200,6 +254,9 @@ class BenchmarkTests(unittest.TestCase):
             }
         }
         with (
+            mock.patch.object(assemble, "ensure"),
+            mock.patch.object(benchmark, "luau", return_value=(meta, None)),
+            mock.patch.object(benchmark, "discover", return_value=["flux"]),
             mock.patch.object(benchmark, "measure", return_value=fake_best),
             mock.patch.object(benchmark, "_collect_evals", return_value=fake_evals),
             mock.patch.object(benchmark, "_collect_memory", return_value=fake_mem),
@@ -208,17 +265,94 @@ class BenchmarkTests(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            benchmark.report("-O2", ["flux"], benches, passes=1, write_outputs=False)
+            benchmark.main(["--filter", "flux"])
             write_json_mock.assert_not_called()
             render_mock.assert_not_called()
 
-    def test_classify_stderr_recognizes_oom_and_overflows(self) -> None:
+            benchmark.main(["--filter", "flux", "--write", "--cpu", "Apple M3"])
+            self.assertEqual(write_json_mock.call_count, 2)
+            self.assertEqual(write_json_mock.call_args_list[0].args[0], chart.RESULTS)
+            written_rows = write_json_mock.call_args_list[0].args[1]
+            self.assertEqual(written_rows[0]["framework"], "flux")
+            self.assertEqual(written_rows[0]["evals"], 100.0)
+            self.assertEqual(write_json_mock.call_args_list[1].args, (chart.MEMORY, fake_mem))
+            render_mock.assert_called_once_with(
+                written_rows,
+                fake_mem,
+                flag="-O2",
+                cpu="Apple M3",
+                deadline=12.0,
+            )
+
+    def test_report_exits_nonzero_on_wrong_or_error_but_allows_resource_dnf(self) -> None:
+        benches = [{"key": "kairo/deep", "evals": True, "cap": 0.16}]
+        fake_mem = {"flux": {"N": 20000, "liveKB": 3600.0, "bytesPerNode": 61.0, "retainedKB": 64.0, "steadyKB": 0.0}}
+
+        for bad_row in (
+            {"status": "wrong", "detail": "broken"},
+            {"status": "error", "detail": "broken"},
+            {"status": "ok", "seconds": None},
+            {"status": "bogus"},
+        ):
+            fake_best = {("flux", "kairo/deep"): bad_row}
+            out = io.StringIO()
+            err = io.StringIO()
+            with (
+                mock.patch.object(benchmark, "measure", return_value=fake_best),
+                mock.patch.object(benchmark, "_collect_evals", return_value={}),
+                mock.patch.object(benchmark, "_collect_memory", return_value=fake_mem),
+                mock.patch.object(assemble, "write_json") as write_json_mock,
+                mock.patch.object(chart, "render_from_data") as render_mock,
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                benchmark.report("-O2", ["flux"], benches, passes=1, write_outputs=True)
+            self.assertTrue(ctx.exception.code)
+            self.assertIn("GEOMEAN", out.getvalue())
+            expected_status = bad_row["status"] if bad_row["status"] in ("wrong", "error") else "error"
+            self.assertIn(f"flux kairo/deep: {expected_status}:", err.getvalue())
+            write_json_mock.assert_not_called()
+            render_mock.assert_not_called()
+
+        timeout_best = {("flux", "kairo/deep"): {"status": "timeout", "detail": "deadline"}}
+        with (
+            mock.patch.object(benchmark, "measure", return_value=timeout_best),
+            mock.patch.object(benchmark, "_collect_evals", return_value={}),
+            mock.patch.object(benchmark, "_collect_memory", return_value=fake_mem),
+            mock.patch.object(assemble, "write_json") as write_json_mock,
+            mock.patch.object(chart, "render_from_data") as render_mock,
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            benchmark.report("-O2", ["flux"], benches, passes=1, write_outputs=True)
+            self.assertEqual(write_json_mock.call_count, 2)
+            render_mock.assert_called_once()
+
+    def test_read_cap_classify_stderr_and_run_validation(self) -> None:
+        with mock.patch.dict("os.environ", {"BENCH_CAP": ""}):
+            self.assertEqual(benchmark._read_cap(), 60.0)
+        with mock.patch.dict("os.environ", {"BENCH_CAP": "15"}):
+            self.assertEqual(benchmark._read_cap(), 15.0)
+
         self.assertEqual(benchmark._classify_stderr("luau: not enough memory\n", 1)[0], "oom")
-        self.assertEqual(benchmark._classify_stderr("foo.luau:12: stack overflow\n", 1)[0], "overflow")
+        self.assertEqual(
+            benchmark._classify_stderr("warning: header\nfoo.luau:12: stack overflow\nstack backtrace:\n", 1),
+            ("overflow", "foo.luau:12: stack overflow"),
+        )
+        self.assertEqual(
+            benchmark._classify_stderr("foo.luau:12: too many results to unpack\n", 1),
+            ("overflow", "foo.luau:12: too many results to unpack"),
+        )
         self.assertEqual(benchmark._classify_stderr("foo.luau:12: table overflow\n", 1)[0], "table-overflow")
         status, detail = benchmark._classify_stderr("", -9)
         self.assertEqual(status, "error")
         self.assertIn("SIGKILL", detail)
+
+        with mock.patch.object(benchmark, "luau", return_value=(None, None)):
+            res = benchmark.run("-O2", "bench", "flux", 1)
+        self.assertEqual(res["status"], "error")
+        self.assertIn("unexpected response", res["detail"])
 
     def test_print_summary_orders_memory_by_geomean_rank(self) -> None:
         rows = [
@@ -263,6 +397,10 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(z_counted, 1)
         self.assertIsNotNone(z_geo["a"])
         self.assertIsNotNone(z_geo["b"])
+        assert z_geo["a"] is not None and z_geo["b"] is not None
+        self.assertTrue(math.isfinite(z_geo["a"]))
+        self.assertTrue(math.isfinite(z_geo["b"]))
+        self.assertAlmostEqual(z_geo["a"], 1.0)
 
     def test_rainbow_contrast_against_white_meets_wcag_aa(self) -> None:
         for n in range(1, 11):
@@ -301,11 +439,21 @@ class ChartTests(unittest.TestCase):
         }
 
         for gha in (False, True):
-            full_svg, small_svg, _ = chart.render_svg_pair(rows, mem, flag="-O2", in_gha=gha, luau_version="0.746")
+            full_svg, small_svg, _ = chart.render_svg_pair(
+                rows,
+                mem,
+                flag="-O2",
+                in_gha=gha,
+                luau_version="0.749",
+                cpu="AMD EPYC 7763 64-Core Processor",
+            )
             full_root = ET.fromstring(full_svg)
             small_root = ET.fromstring(small_svg)
             self.assertTrue(full_root.tag.endswith("svg"))
             self.assertTrue(small_root.tag.endswith("svg"))
+            self.assertIn("headless luau 0.749 ", full_svg)
+            self.assertIn(" · AMD EPYC 7763 · ", full_svg)
+            self.assertIn(" · AMD EPYC 7763 · ", small_svg)
             self.assertIn("normalized per row", full_svg)
             self.assertIn("labeled", full_svg)
             self.assertIn("relative time (lower is faster)", full_svg)
@@ -345,7 +493,7 @@ class ChartTests(unittest.TestCase):
             "b": {"N": 20000, "liveKB": 36000.0, "bytesPerNode": 600.0, "retainedKB": 4000.0, "steadyKB": 6000.0},
             "c": {"N": 20000, "liveKB": 48000.0, "bytesPerNode": 800.0, "retainedKB": 30000.0, "steadyKB": 0.0},
         }
-        full_svg, _, _ = chart.render_svg_pair(rows, mem, flag="-O2", in_gha=False, luau_version="0.746")
+        full_svg, _, _ = chart.render_svg_pair(rows, mem, flag="-O2", in_gha=False, luau_version="0.749", cpu="")
         root = ET.fromstring(full_svg)
 
         def group_bars_and_labels(label: str) -> list[tuple[ET.Element, str]]:
@@ -380,7 +528,9 @@ class ChartTests(unittest.TestCase):
             "b": {"N": 20000, "bytesPerNode": 600.0, "retainedKB": 6000.0, "steadyKB": 12000.0},
             "c": {"N": 20000, "bytesPerNode": 800.0, "retainedKB": 0.0, "steadyKB": 0.0},
         }
-        fallback_svg, _, _ = chart.render_svg_pair(rows, mem_no_live, flag="-O2", in_gha=False, luau_version="0.746")
+        fallback_svg, _, _ = chart.render_svg_pair(
+            rows, mem_no_live, flag="-O2", in_gha=False, luau_version="0.749", cpu=""
+        )
         fb_root = ET.fromstring(fallback_svg)
         fb_elems = list(fb_root.iter())
         fb_idx = next(
@@ -395,13 +545,93 @@ class ChartTests(unittest.TestCase):
 
     def test_kairo_only_chart_reports_per_run_deadline_not_per_iteration_cap(self) -> None:
         rows = [
-            {"framework": "flux", "suite": "kairo", "test": "deep", "status": "ok", "seconds": 0.002, "cap": 0.16},
-            {"framework": "fusion", "suite": "kairo", "test": "deep", "status": "oom", "seconds": None, "cap": 0.16},
+            {"framework": "flux", "suite": "kairo", "test": "deep", "status": "ok", "seconds": 0.002, "cap": 0.08},
+            {"framework": "fusion", "suite": "kairo", "test": "deep", "status": "oom", "seconds": None, "cap": 0.08},
         ]
-        full_svg, small_svg, _ = chart.render_svg_pair(rows, {}, flag="-O2", in_gha=False, luau_version="0.746")
+        full_svg, small_svg, _ = chart.render_svg_pair(
+            rows, {}, flag="-O2", in_gha=False, luau_version="0.749", cpu=""
+        )
         self.assertIn("DNF charged the 8s per-run deadline", full_svg)
         self.assertIn("DNF charged the 8s per-run deadline", small_svg)
-        self.assertNotIn("0.16s per-run deadline", full_svg)
+        self.assertNotIn("0.08s per-run deadline", full_svg)
+
+        custom_full, custom_small, _ = chart.render_svg_pair(
+            rows, {}, flag="-O2", in_gha=False, luau_version="0.749", cpu="", deadline=12.0
+        )
+        self.assertIn("DNF charged the 12s per-run deadline", custom_full)
+        self.assertIn("DNF charged the 12s per-run deadline", custom_small)
+
+    def test_zero_evals_missing_memory_and_cli_parsing(self) -> None:
+        rows = [
+            {
+                "framework": "flux",
+                "suite": "kairo",
+                "test": "avoidable",
+                "status": "ok",
+                "seconds": 0.002,
+                "evals": 0,
+                "cap": 0.16,
+            },
+            {
+                "framework": "vide",
+                "suite": "kairo",
+                "test": "avoidable",
+                "status": "ok",
+                "seconds": 0.004,
+                "evals": 20,
+                "cap": 0.16,
+            },
+        ]
+        mem = {
+            "flux": {"N": 20000, "liveKB": 3600.0, "bytesPerNode": 61.0, "retainedKB": 80.0, "steadyKB": 0.0},
+            "vide": {"N": 20000, "liveKB": 4000.0, "retainedKB": 0.0, "steadyKB": 0.0},
+        }
+        full_svg, _, _ = chart.render_svg_pair(rows, mem, flag="-O2", in_gha=False, luau_version="0.749", cpu="")
+        self.assertIn("0 evals", full_svg)
+        self.assertIn("n/a", full_svg)
+        self.assertNotIn("0.0×", full_svg)
+
+        with mock.patch.object(chart, "main") as main_mock:
+            chart._cli(["--flag=--codegen", "--cpu", "AMD EPYC 7763"])
+            main_mock.assert_called_once_with("--codegen", cpu="AMD EPYC 7763")
+            main_mock.reset_mock()
+            chart._cli([])
+            main_mock.assert_called_once_with("-O2", cpu=None)
+
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            chart._cli(["-O2"])
+
+    def test_format_cpu_and_header_omits_empty_cpu(self) -> None:
+        self.assertEqual(chart.format_cpu("AMD Ryzen 7 5800X 8-Core Processor"), "AMD Ryzen 7 5800X")
+        self.assertEqual(chart.format_cpu("AMD EPYC 7763 64-Core Processor"), "AMD EPYC 7763")
+        self.assertEqual(
+            chart.format_cpu("Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"),
+            "Intel Xeon Platinum 8370C",
+        )
+        self.assertEqual(
+            chart.format_cpu("Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz"),
+            "Intel Xeon E5-2673 v4",
+        )
+        self.assertEqual(
+            chart.format_cpu("AMD Ryzen 7 7840U w/ Radeon 780M Graphics"),
+            "AMD Ryzen 7 7840U",
+        )
+        truncated = chart.format_cpu("Very Long Custom Architecture Model Name 1234567890")
+        self.assertEqual(truncated, "Very Long Custom")
+        self.assertLessEqual(len(truncated), 28)
+        self.assertEqual(len(chart.format_cpu("SuperLongUnspacedCPUModelName1234567890")), 28)
+
+        rows = [
+            {"framework": "flux", "suite": "kairo", "test": "deep", "status": "ok", "seconds": 0.002, "cap": 8.0},
+        ]
+        full_svg, small_svg, _ = chart.render_svg_pair(rows, {}, flag="-O2", in_gha=False, luau_version="0.749", cpu="")
+        self.assertIn('<tspan class="mono">-O2</tspan> · process-isolated', full_svg)
+        self.assertIn('<tspan class="mono">-O2</tspan> · process-isolated', small_svg)
+        self.assertNotIn("· ·", full_svg)
+
+        with mock.patch.dict("os.environ", {"BENCH_CPU": "Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz"}):
+            env_svg, _, _ = chart.render_svg_pair(rows, {}, flag="-O2", in_gha=False, luau_version="0.749")
+        self.assertIn(" · Intel Core i9-14900K · ", env_svg)
 
 
 if __name__ == "__main__":

@@ -31,18 +31,27 @@ REPO_FALLBACKS: dict[str, str] = {
 }
 
 ALIAS_DECL_RE = re.compile(
-    r"^([ \t]*)local[ \t]+([A-Za-z_]\w*)(?:[ \t]*:[ \t]*[A-Za-z_][\w.<>, \t?|]*)?[ \t]*=[ \t]*(.+?)[ \t]*;?$",
+    r"^([ \t]*)(local|const)[ \t]+([A-Za-z_]\w*)(?:[ \t]*:[ \t]*[A-Za-z_][\w.<>, \t?|]*)?[ \t]*=[ \t]*(.+?)[ \t]*;?$",
     re.M,
 )
-REQUIRE_WORD_RE = re.compile(r"\brequire[ \t]*\(")
+REQUIRE_WORD_RE = re.compile(r"(?<![.\w:])require[ \t]*\(")
 CAST_TAIL_RE = re.compile(r"\s*::\s*[A-Za-z_][\w.]*(?:<[^()]*>)?\s*$")
 ROOT_IDENT_RE = re.compile(r"^\s*([A-Za-z_]\w*)(.*)$", re.S)
-DOT_SEG_RE = re.compile(r"^\s*\.\s*([A-Za-z_]\w*)(.*)$", re.S)
-BRACKET_SEG_RE = re.compile(r"""^\s*\[\s*(?:"([^"\\\n]+)"|'([^'\\\n]+)')\s*\](.*)$""", re.S)
-CHILD_CALL_RE = re.compile(
-    r"""^\s*:\s*(?:WaitForChild|FindFirstChild)\s*\(\s*(?:"([^"\\\n]+)"|'([^'\\\n]+)')(?:\s*,[^)]*)?\)(.*)$""",
+SEG_RE = re.compile(
+    r"""^\s*(?:\.\s*([A-Za-z_]\w*)"""
+    r"""|\[\s*(?:"([^"\\\n]+)"|'([^'\\\n]+)')\s*\]"""
+    r"""|:\s*(?:WaitForChild|FindFirstChild)\s*\(\s*(?:"([^"\\\n]+)"|'([^'\\\n]+)')(?:\s*,[^)]*)?\))(.*)$""",
     re.S,
 )
+_LUAU_TOKEN_RE = re.compile(
+    r"--\[(?P<ceq>=*)\[[\s\S]*?(?:\](?P=ceq)\]|$)"
+    r"|--[^\n]*"
+    r"|\[(?P<seq>=*)\[[\s\S]*?(?:\](?P=seq)\]|$)"
+    r"|`(?:\\[\s\S]?|[^`\\])*`?"
+    r'|"(?:\\[\s\S]?|[^"\\\n])*"?'
+    r"|'(?:\\[\s\S]?|[^'\\\n])*'?"
+)
+_NON_NL_RE = re.compile(r"[^\n]")
 ALIAS_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # Pristine Wally shim: require(<instance path>["scope_name@version"]["name"])
 SHIM_RE = re.compile(r'\["([a-z0-9-]+)_([a-z0-9-]+)@([^"]+)"\]\["([^"]+)"\]')
@@ -69,89 +78,38 @@ def _strip_module_ext(path: str) -> str:
     return path
 
 
-def _long_bracket_end(src: str, pos: int) -> int | None:
-    """If `src[pos:]` opens `[=*[`, return the index right after matching `]=*]`, else `None`."""
-    if pos >= len(src) or src[pos] != "[":
-        return None
-    i = pos + 1
-    while i < len(src) and src[i] == "=":
-        i += 1
-    if i >= len(src) or src[i] != "[":
-        return None
-    closing = "]" + ("=" * (i - pos - 1)) + "]"
-    end = src.find(closing, i + 1)
-    return len(src) if end == -1 else end + len(closing)
-
-
-def _blank_slice(src: str, start: int, end: int) -> str:
-    return "".join("\n" if ch == "\n" else " " for ch in src[start:end])
-
-
-def _scan_luau(src: str, *, mask_strings: bool) -> str:
+def _scan_luau(src: str, *, mask_strings: bool = True) -> str:
     """Blank Luau comments (and optionally string interiors) while keeping byte offsets and newlines."""
-    out: list[str] = []
-    i = 0
-    n = len(src)
-    while i < n:
-        ch = src[i]
-        if ch == "-" and i + 1 < n and src[i + 1] == "-":
-            long_end = _long_bracket_end(src, i + 2)
-            if long_end is not None:
-                out.append(_blank_slice(src, i, long_end))
-                i = long_end
-                continue
-            nl = src.find("\n", i + 2)
-            end = n if nl == -1 else nl
-            out.append(" " * (end - i))
-            i = end
-            continue
-        if ch == "[":
-            long_end = _long_bracket_end(src, i)
-            if long_end is not None:
-                if mask_strings:
-                    out.append('"' + _blank_slice(src, i + 1, long_end - 1) + '"')
-                else:
-                    out.append(src[i:long_end])
-                i = long_end
-                continue
-        if ch in ('"', "'", "`"):
-            quote = ch
-            j = i + 1
-            while j < n and src[j] != quote:
-                if src[j] == "\\" and j + 1 < n:
-                    j += 2
-                    continue
-                if src[j] == "\n" and quote != "`":
-                    break
-                j += 1
-            end = min(n, j + 1) if j < n and src[j] == quote else j
-            if mask_strings:
-                inner = _blank_slice(src, i + 1, max(i + 1, end - 1))
-                out.append('"' + inner + ('"' if end > i + 1 else ""))
-            else:
-                out.append(src[i:end])
-            i = end
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
 
+    def replace(match: re.Match[str]) -> str:
+        text = match.group(0)
+        if text.startswith("--"):
+            return _NON_NL_RE.sub(" ", text)
+        if not mask_strings:
+            return text
+        if len(text) == 1:
+            return '"'
+        return '"' + _NON_NL_RE.sub(" ", text[1:-1]) + '"'
 
-def _mask_luau(src: str) -> str:
-    """Blank comments and string interiors with spaces while keeping exact byte offsets and newlines."""
-    return _scan_luau(src, mask_strings=True)
+    return _LUAU_TOKEN_RE.sub(replace, src)
 
 
 def _parse_chain(raw_expr: str, aliases: dict[str, list[str]]) -> list[str] | None:
     """Parse an instance chain rooted at `script` or a known local alias into path tokens."""
-    expr = _strip_comments_only(raw_expr).strip()
-    while expr.startswith("(") and expr.endswith(")"):
-        inner = expr[1:-1].strip()
-        if _balanced_parens(inner):
-            expr = inner
-        else:
+    expr = _scan_luau(raw_expr, mask_strings=False).strip()
+    while True:
+        expr = CAST_TAIL_RE.sub("", expr).strip()
+        if not (expr.startswith("(") and expr.endswith(")")):
             break
-    expr = CAST_TAIL_RE.sub("", expr).strip()
+        inner = expr[1:-1].strip()
+        depth = 0
+        for ch in _scan_luau(inner):
+            depth += (ch == "(") - (ch == ")")
+            if depth < 0:
+                break
+        if depth != 0:
+            break
+        expr = inner
 
     m = ROOT_IDENT_RE.match(expr)
     if not m:
@@ -165,40 +123,12 @@ def _parse_chain(raw_expr: str, aliases: dict[str, list[str]]) -> list[str] | No
         return None
 
     while rest.strip():
-        dm = DOT_SEG_RE.match(rest)
-        if dm:
-            tokens.append(dm.group(1))
-            rest = dm.group(2)
-            continue
-        bm = BRACKET_SEG_RE.match(rest)
-        if bm:
-            tokens.append(bm.group(1) or bm.group(2))
-            rest = bm.group(3)
-            continue
-        cm = CHILD_CALL_RE.match(rest)
-        if cm:
-            tokens.append(cm.group(1) or cm.group(2))
-            rest = cm.group(3)
-            continue
-        return None
+        sm = SEG_RE.match(rest)
+        if not sm:
+            return None
+        tokens.append(next(g for g in sm.groups()[:-1] if g is not None))
+        rest = sm.group(6)
     return tokens
-
-
-def _balanced_parens(s: str) -> bool:
-    depth = 0
-    for ch in _mask_luau(s):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0
-
-
-def _strip_comments_only(src: str) -> str:
-    """Blank Luau line and block comments while preserving string literals intact."""
-    return _scan_luau(src, mask_strings=False)
 
 
 def _resolve(
@@ -227,20 +157,6 @@ def _resolve(
     return cur
 
 
-def _module_exists(path: str) -> bool:
-    stem = _strip_module_ext(path)
-    return any(
-        os.path.isfile(candidate)
-        for candidate in (
-            path,
-            stem + ".luau",
-            stem + ".lua",
-            os.path.join(stem, "init.luau"),
-            os.path.join(stem, "init.lua"),
-        )
-    )
-
-
 def _fs_path(mounts: dict[tuple[str, ...], str], inst: list[str]) -> str:
     """Resolve instance path `inst` to its filesystem path under the deepest matching Rojo mount."""
     if inst == list(PARENT_CONTAINER):
@@ -250,9 +166,20 @@ def _fs_path(mounts: dict[tuple[str, ...], str], inst: list[str]) -> str:
         raise ValueError(f"unmounted instance path: {'.'.join(inst)}")
     n = max(matching)
     base = mounts[tuple(inst[:n])]
+    if n < len(inst) and os.path.isfile(base):
+        raise ValueError(f"cannot traverse child under file mount: {'.'.join(inst)}")
     target = os.path.join(base, *inst[n:]) if n < len(inst) else base
-    if tuple(inst[:1]) == PARENT_CONTAINER and not _module_exists(target):
-        raise ValueError(f"missing sibling shim: {os.path.basename(target)}")
+    if tuple(inst[:1]) == PARENT_CONTAINER:
+        stem = _strip_module_ext(target)
+        candidates = (
+            target,
+            stem + ".luau",
+            stem + ".lua",
+            os.path.join(stem, "init.luau"),
+            os.path.join(stem, "init.lua"),
+        )
+        if not any(os.path.isfile(candidate) for candidate in candidates):
+            raise ValueError(f"missing sibling shim: {os.path.basename(target)}")
     return target
 
 
@@ -295,32 +222,71 @@ def _find_requires(masked: str) -> list[tuple[int, int, int, int]]:
     return spans
 
 
+def _alias_replacement(src: str, m: re.Match[str], raw_rhs: str) -> tuple[int, int, str]:
+    """Build a `(start, end, replacement)` span that comments out a headless Roblox instance alias."""
+    indent, kw, name = m.group(1), m.group(2), m.group(3)
+    one_line_rhs = " ".join(raw_rhs.split())
+    block_start: int | None = None
+    for tm in _LUAU_TOKEN_RE.finditer(src, m.end(4)):
+        if tm.start() >= m.end():
+            break
+        if tm.end() > m.end():
+            block_start = tm.start()
+            break
+    if block_start is not None:
+        eq = ""
+        while f"]{eq}]" in one_line_rhs:
+            eq += "="
+        rep = f"{indent}{kw} {name} = nil --[{eq}[ [headless] was: {one_line_rhs} ]{eq}] "
+        return (m.start(), block_start, rep)
+    return (m.start(), m.end(), f"{indent}{kw} {name} = nil -- [headless] was: {one_line_rhs}")
+
+
+def _active_aliases_at(
+    alias_history: dict[str, list[tuple[int, list[str] | None]]],
+    pos: int,
+) -> dict[str, list[str]]:
+    """Return the instance-alias bindings active immediately before `pos`."""
+    active: dict[str, list[str]] = {}
+    for name, entries in alias_history.items():
+        for entry_pos, alias_toks in entries:
+            if entry_pos > pos:
+                break
+            if alias_toks is None:
+                active.pop(name, None)
+            else:
+                active[name] = alias_toks
+    return active
+
+
 def _convert_text(
     src: str,
     file_dir: str,
     inst_dir: list[str] | tuple[str, ...],
     mounts: dict[tuple[str, ...], str],
     is_init: bool,
+    *,
+    resolve_is_init: bool | None = None,
 ) -> tuple[str, int]:
     """Rewrite instance `require(...)` calls in `src`; return `(new_src, rewrite_count)`."""
-    masked = _mask_luau(src)
+    masked = _scan_luau(src)
     allow_container = PARENT_CONTAINER in mounts
+    resolve_init = is_init if resolve_is_init is None else resolve_is_init
     aliases: dict[str, list[str]] = {}
-    alias_pos: dict[str, int] = {}
+    alias_history: dict[str, list[tuple[int, list[str] | None]]] = {}
     replacements: list[tuple[int, int, str]] = []
 
     for m in ALIAS_DECL_RE.finditer(masked):
-        indent, name, _ = m.group(1), m.group(2), m.group(3)
-        rhs_start, rhs_end = m.start(3), m.end(3)
-        raw_rhs = src[rhs_start:rhs_end].rstrip("; \t")
+        name = m.group(3)
+        raw_rhs = src[m.start(4) : m.end(4)].rstrip("; \t")
         toks = _parse_chain(raw_rhs, aliases)
         if toks is not None:
             aliases[name] = toks
-            alias_pos[name] = m.end()
-            one_line_rhs = " ".join(raw_rhs.split())
-            replacements.append(
-                (m.start(), m.end(), f"{indent}local {name} = nil -- [headless] was: {one_line_rhs}")
-            )
+            alias_history.setdefault(name, []).append((m.end(), toks))
+            replacements.append(_alias_replacement(src, m, raw_rhs))
+        elif name in aliases:
+            del aliases[name]
+            alias_history.setdefault(name, []).append((m.end(), None))
 
     count = 0
     alias_ranges = [(s, e) for s, e, _ in replacements]
@@ -328,12 +294,11 @@ def _convert_text(
         if any(s <= call_start < e for s, e in alias_ranges):
             continue
         raw_arg = src[arg_start:arg_end]
-        active_aliases = {k: v for k, v in aliases.items() if alias_pos[k] <= call_start}
-        toks = _parse_chain(raw_arg, active_aliases)
+        toks = _parse_chain(raw_arg, _active_aliases_at(alias_history, call_start))
         if toks is None:
             continue
         try:
-            resolved = _resolve(inst_dir, is_init, toks, allow_container=allow_container)
+            resolved = _resolve(inst_dir, resolve_init, toks, allow_container=allow_container)
             target = _fs_path(mounts, resolved)
             req = _require_path(file_dir, target, is_init)
         except ValueError:
@@ -361,13 +326,14 @@ def _convert_file(
     path: str,
     inst_dir: list[str] | tuple[str, ...],
     mounts: dict[tuple[str, ...], str],
-    force_non_init: bool = False,
+    *,
+    resolve_is_init: bool | None = None,
 ) -> int:
     """Rewrite one module's instance requires in place and return the rewrite count."""
-    is_init = (not force_non_init) and os.path.basename(path) in ("init.luau", "init.lua")
+    is_init = os.path.basename(path) in ("init.luau", "init.lua")
     file_dir = os.path.dirname(path)
     src = Path(path).read_text(encoding="utf-8")
-    updated, count = _convert_text(src, file_dir, inst_dir, mounts, is_init)
+    updated, count = _convert_text(src, file_dir, inst_dir, mounts, is_init, resolve_is_init=resolve_is_init)
     if updated != src:
         Path(path).write_text(updated, encoding="utf-8")
     return count
@@ -382,7 +348,8 @@ def _convert_tree(mounts: dict[tuple[str, ...], str]) -> int:
             continue
         if os.path.isfile(base):
             if base.endswith((".luau", ".lua")):
-                count += _convert_file(base, list(inst), mounts, force_non_init=True)
+                inst_dir = list(inst[:-1]) if inst else []
+                count += _convert_file(base, inst_dir, mounts, resolve_is_init=(len(inst) == 0))
             continue
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [
@@ -393,7 +360,8 @@ def _convert_tree(mounts: dict[tuple[str, ...], str]) -> int:
             for fn in sorted(filenames):
                 if fn.endswith((".luau", ".lua")):
                     path = os.path.join(dirpath, fn)
-                    count += _convert_file(path, inst_dir, mounts)
+                    if os.path.normpath(path) not in mount_paths:
+                        count += _convert_file(path, inst_dir, mounts)
     return count
 
 
@@ -457,12 +425,6 @@ def package_meta(name: str) -> tuple[str, str, str] | None:
     return ident, version, repo
 
 
-def _declared_dependencies() -> list[str]:
-    manifest = tomllib.loads((ROOT / "wally.toml").read_text(encoding="utf-8"))
-    deps = manifest.get("dependencies", {})
-    return sorted(deps.keys()) if isinstance(deps, dict) else []
-
-
 def _stamp() -> str:
     h = hashlib.sha256()
     for path in (ROOT / "wally.toml", ROOT / "wally.lock", Path(__file__).resolve()):
@@ -515,7 +477,9 @@ def assemble() -> None:
 def ensure() -> None:
     """Run `assemble()` when `Packages/` or `.luaurc` is missing or out of date."""
     try:
-        expected_shims = all((PACKAGES / f"{dep}.lua").is_file() for dep in _declared_dependencies())
+        deps = tomllib.loads((ROOT / "wally.toml").read_text(encoding="utf-8")).get("dependencies", {})
+        dep_names = sorted(deps.keys()) if isinstance(deps, dict) else []
+        expected_shims = all((PACKAGES / f"{dep}.lua").is_file() for dep in dep_names)
         current = (
             STAMP.read_text(encoding="utf-8").strip() == _stamp()
             and LUAURC.is_file()

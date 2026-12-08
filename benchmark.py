@@ -12,6 +12,7 @@ import argparse
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 import os
 import shlex
 import signal
@@ -24,17 +25,36 @@ import chart
 
 BENCH = assemble.ROOT / "bench"
 ADAPTERS = assemble.ROOT / "adapters"
-CAP = float(os.environ.get("BENCH_CAP", 60))  # per-process backstop for a run that never returns
-JOBS = os.cpu_count() or 1
-VERIFY_JOBS = min(JOBS, 4)
+def _read_cap() -> float:
+    return float(os.environ.get("BENCH_CAP") or 60)
+
+
+CAP = _read_cap()  # per-process backstop for a run that never returns
+MAX_WORKERS = min(os.cpu_count() or 1, 4)
 RESOURCE_DNF = frozenset({"overflow", "table-overflow", "oom", "timeout"})
+_STDERR_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("oom", ("not enough memory", "block too big", "string length overflow")),
+    ("overflow", ("stack overflow", "too many results")),
+    ("table-overflow", ("table overflow",)),
+)
 
 T = TypeVar("T")
 R = TypeVar("R")
 
 
 def _classify_stderr(stderr: str, returncode: int) -> tuple[str, str]:
-    detail = next((ln.strip() for ln in stderr.splitlines() if ln.strip()), "")
+    lines = [ln.strip() for ln in stderr.splitlines() if ln.strip()]
+    lowered = stderr.lower()
+    status = "error"
+    needles: tuple[str, ...] = ()
+    for kind, keys in _STDERR_CLASSES:
+        if any(k in lowered for k in keys):
+            status, needles = kind, keys
+            break
+
+    detail = next((ln for ln in lines if any(k in ln.lower() for k in needles)), "") if needles else ""
+    if not detail:
+        detail = lines[0] if lines else ""
     if not detail:
         if returncode < 0:
             sig = -returncode
@@ -45,14 +65,7 @@ def _classify_stderr(stderr: str, returncode: int) -> tuple[str, str]:
             detail = f"terminated by {sig_name}"
         else:
             detail = f"exited with code {returncode}"
-    lowered = detail.lower()
-    if "not enough memory" in lowered or "block too big" in lowered or "string length overflow" in lowered:
-        return "oom", detail
-    if "stack overflow" in lowered:
-        return "overflow", detail
-    if "table overflow" in lowered:
-        return "table-overflow", detail
-    return "error", detail
+    return status, detail
 
 
 def luau(flag: str, *args: object) -> tuple[Any, tuple[str, str] | None]:
@@ -77,10 +90,12 @@ def run(flag: str, *args: object) -> dict[str, Any]:
     res, err = luau(flag, *args)
     if err is not None:
         return {"status": err[0], "detail": err[1]}
+    if not isinstance(res, dict) or not isinstance(res.get("status"), str):
+        return {"status": "error", "detail": f"unexpected response from main.luau: {res!r}"}
     return res
 
 
-def parallel(fn: Callable[[T], R], items: Sequence[T], workers: int = JOBS) -> list[R]:
+def parallel(fn: Callable[[T], R], items: Sequence[T], workers: int = MAX_WORKERS) -> list[R]:
     """Map `fn` across `items` on a bounded thread pool."""
     if not items:
         return []
@@ -99,10 +114,11 @@ def discover(flag: str, wanted: list[str] | None) -> list[str]:
         wanted_set = {w.lower() for w in wanted}
         missing = wanted_set - {n.lower() for n in names}
         if missing:
-            sys.exit(f"error: no adapter named {', '.join(sorted(missing))} (available: {', '.join(names)})")
+            available = ", ".join(names) or "none"
+            sys.exit(f"error: no adapter named {', '.join(sorted(missing))} (available: {available})")
         names = [n for n in names if n.lower() in wanted_set]
 
-    probes = parallel(lambda n: luau(flag, "probe", n), names, workers=VERIFY_JOBS)
+    probes = parallel(lambda n: luau(flag, "probe", n), names)
     failures: list[str] = []
     for name, (res, err) in zip(names, probes):
         if err is not None:
@@ -115,6 +131,19 @@ def discover(flag: str, wanted: list[str] | None) -> list[str]:
     if failures:
         sys.exit("error: adapter probe failed:\n" + "\n".join(failures))
     return names
+
+
+def _normalize_bench_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Ensure timed bench rows carry finite non-negative timings or a known DNF/failure status."""
+    status = row["status"]
+    if status == "ok":
+        sec = row.get("seconds")
+        if isinstance(sec, bool) or not isinstance(sec, (int, float)) or not math.isfinite(sec) or sec < 0:
+            return {"status": "error", "detail": f"invalid seconds in ok result: {row!r}"}
+        return row
+    if status in RESOURCE_DNF or status in ("wrong", "error"):
+        return row
+    return {"status": "error", "detail": f"unexpected bench status: {status!r}"}
 
 
 def rank_row(row: dict[str, Any]) -> tuple[int, float]:
@@ -152,7 +181,7 @@ def measure(
                 done += 1
                 sys.stderr.write(f"\r  {done}/{total} {name:<10} {bench['key']:<40}")
                 sys.stderr.flush()
-                row = run(flag, "bench", name, i)
+                row = _normalize_bench_row(run(flag, "bench", name, i))
                 if row["status"] in ("error", "wrong"):
                     print(f"\n  {name} {bench['key']}: {row['status']}: {row.get('detail')}", file=sys.stderr)
                 key = (name, bench["key"])
@@ -174,7 +203,7 @@ def _collect_evals(
         for i, b in enumerate(benches, 1)
         if b["evals"] and best[(n, b["key"])].get("seconds") is not None
     ]
-    raw = parallel(lambda job: luau(flag, "evals", job[0], job[1]), jobs, workers=VERIFY_JOBS)
+    raw = parallel(lambda job: luau(flag, "evals", job[0], job[1]), jobs)
     evals: dict[tuple[str, str], float | None] = {}
     for (name, _, bkey), (val, err) in zip(jobs, raw):
         if err is not None:
@@ -184,7 +213,7 @@ def _collect_evals(
 
 
 def _collect_memory(flag: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
-    raw = parallel(lambda n: luau(flag, "memory", n), names, workers=VERIFY_JOBS)
+    raw = parallel(lambda n: luau(flag, "memory", n), names)
     memory: dict[str, dict[str, Any] | None] = {}
     for name, (val, err) in zip(names, raw):
         if err is not None:
@@ -196,9 +225,7 @@ def _collect_memory(flag: str, names: list[str]) -> dict[str, dict[str, Any] | N
 def _format_ratio(seconds: float | None, ref: float | None) -> str:
     if seconds is None or ref is None:
         return "DNF"
-    if ref <= 0:
-        return "1.000x" if seconds <= 0 else "-"
-    return f"{seconds / ref:.3f}x"
+    return f"{chart.safe_ratio(seconds, ref):.3f}x"
 
 
 def _print_summary(
@@ -212,7 +239,7 @@ def _print_summary(
     print("test".ljust(34) + "".join(fw.rjust(12) for fw in fws))
     for key in order:
         ref = chart.fastest(data[key])
-        cells = (_format_ratio(data[key][fw]["seconds"], ref) for fw in fws)
+        cells = (_format_ratio(data[key].get(fw, {}).get("seconds"), ref) for fw in fws)
         print("/".join(key).ljust(34) + "".join(c.rjust(12) for c in cells))
     print("GEOMEAN".ljust(34) + "".join((f"{geo[fw]:.3f}x" if geo[fw] else "-").rjust(12) for fw in fws))
     print(f"(min across {passes} pass(es), over the {counted} rows any framework finished)")
@@ -236,6 +263,8 @@ def report(
     benches: list[dict[str, Any]],
     passes: int,
     write_outputs: bool = True,
+    cpu: str | None = None,
+    deadline: float | None = None,
 ) -> None:
     """Measure timed rows, collect evals and memory, print tables, and optionally write JSON/SVG outputs."""
     best = measure(flag, names, benches, passes)
@@ -244,10 +273,13 @@ def report(
     memory = _collect_memory(flag, names)
 
     rows: list[dict[str, Any]] = []
+    broken: list[str] = []
     for bench in benches:
         suite, test = bench["key"].split("/", 1)
         for name in names:
-            row = best[(name, bench["key"])]
+            row = _normalize_bench_row(best[(name, bench["key"])])
+            if row["status"] in ("wrong", "error"):
+                broken.append(f"{name} {bench['key']}: {row['status']}: {row.get('detail')}")
             rows.append(
                 {
                     "framework": name,
@@ -261,14 +293,17 @@ def report(
             )
 
     clean_mem = {n: m for n, m in memory.items() if m}
+    _print_summary(rows, memory, passes)
+
+    if broken:
+        for line in broken:
+            print("  FAIL: " + line, file=sys.stderr)
+        sys.exit(f"{len(broken)} timed benchmark(s) failed with wrong/error status")
+
     if write_outputs:
         assemble.write_json(chart.RESULTS, rows)
         assemble.write_json(chart.MEMORY, clean_mem)
-
-    _print_summary(rows, memory, passes)
-
-    if write_outputs:
-        chart.render_from_data(rows, clean_mem, flag=flag)
+        chart.render_from_data(rows, clean_mem, flag=flag, cpu=cpu, deadline=deadline)
     else:
         print(
             "\n(filtered run: skipped writing results.json, memory.json, and SVG charts; pass --write to overwrite)",
@@ -289,7 +324,7 @@ def verify(flag: str, names: list[str], checks: Sequence[dict[str, Any]]) -> Non
     """Run every correctness check across `names`; unit checks must finish `ok`, scale checks allow resource DNF."""
     norm_checks = [(str(c["key"]), bool(c.get("scale", False))) for c in checks]
     jobs = [(name, i) for name in names for i in range(1, len(norm_checks) + 1)]
-    results = parallel(lambda job: run(flag, "check", job[0], job[1]), jobs, workers=VERIFY_JOBS)
+    results = parallel(lambda job: run(flag, "check", job[0], job[1]), jobs)
 
     fails: list[str] = []
     dnfs: list[str] = []
@@ -322,6 +357,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="measurement passes, keeping each row's fastest (default 1)",
     )
     ap.add_argument("--flag", default="-O2", help="luau flags for every run (default -O2)")
+    ap.add_argument("--cpu", default=None, help="CPU model label for the chart subtitle (default: host CPU)")
     ap.add_argument("--verify", action="store_true", help="run the correctness gate only")
     ap.add_argument("--filter", nargs="+", metavar="NAME", help="run only these adapters")
     ap.add_argument(
@@ -344,12 +380,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(f"error: bench/main.luau failed to load: {why}")
     names = discover(args.flag, args.filter)
     if not names:
-        sys.exit("error: no adapter under adapters/ loads")
+        sys.exit("error: no adapters found under adapters/")
     if args.verify:
         verify(args.flag, names, meta["checks"])
     else:
         write_outputs = (not args.filter) or args.write
-        report(args.flag, names, meta["benches"], args.passes, write_outputs=write_outputs)
+        raw_deadline = meta.get("deadline")
+        deadline = float(raw_deadline) if raw_deadline is not None else None
+        report(
+            args.flag,
+            names,
+            meta["benches"],
+            args.passes,
+            write_outputs=write_outputs,
+            cpu=args.cpu,
+            deadline=deadline,
+        )
 
 
 if __name__ == "__main__":
