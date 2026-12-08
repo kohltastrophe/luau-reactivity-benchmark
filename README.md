@@ -6,95 +6,125 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kohltastrophe/luau-reactivity-benchmark/runner.yml?style=for-the-badge)](https://github.com/kohltastrophe/luau-reactivity-benchmark/actions/workflows/runner.yml) [![License](https://img.shields.io/github/license/kohltastrophe/luau-reactivity-benchmark?style=for-the-badge)](LICENSE.md)
 
-A Luau port of [js-reactivity-benchmark](https://github.com/milomg/js-reactivity-benchmark) comparing [Flux](https://github.com/kohltastrophe/flux), [Vide](https://github.com/centau/vide), [Fusion](https://github.com/dphfox/Fusion), [Charm](https://github.com/littensy/charm), and [signals](https://github.com/Roblox/signals) across identical dependency graphs. Every adapter in `adapters/` runs headless under the `luau` CLI and renders to a single chart.
+A headless Luau port of [js-reactivity-benchmark](https://github.com/milomg/js-reactivity-benchmark) comparing [Flux](https://github.com/kohltastrophe/flux), [Vide](https://github.com/centau/vide), [Fusion](https://github.com/dphfox/Fusion), [Charm](https://github.com/littensy/charm), and [signals](https://github.com/Roblox/signals) across identical dependency graphs. Every library runs under `luau -O2` (matching Roblox production bytecode optimization) and renders to a full breakdown (`chart.svg`) and a compact summary card ([`chart-small.svg`](https://raw.githubusercontent.com/kohltastrophe/luau-reactivity-benchmark/assets/chart-small.svg)).
 
 <a href="https://raw.githubusercontent.com/kohltastrophe/luau-reactivity-benchmark/assets/chart.svg"><img src="https://raw.githubusercontent.com/kohltastrophe/luau-reactivity-benchmark/assets/chart.svg" width="100%"/></a>
 
-## Running it
+## Reading the chart
 
-Requires Python 3.11+, [`luau`](https://github.com/luau-lang/luau), and [`wally`](https://github.com/UpliftGames/wally) on `PATH`.
+Every timed row normalizes bars to the fastest library on that workload (`1.0×`), so shorter bars are faster. Run-to-run noise is roughly `±10%` even across multiple passes, so treat narrower gaps as ties.
 
-```sh
-python3 benchmark.py                                # -> bench/results.json, bench/memory.json, chart.svg, chart-small.svg
-python3 benchmark.py --passes 3                     # keep each row's fastest across 3 interleaved passes
-python3 benchmark.py --flag=--codegen               # native codegen instead of -O2 interpreter
-python3 benchmark.py --verify                       # correctness gate only
-python3 benchmark.py --filter signals vide          # print tables for selected adapters without overwriting files
-python3 benchmark.py --filter signals vide --write  # also write partial JSON and SVG files
-python3 chart.py --flag=--codegen                   # re-render existing JSON results (omit --flag for default -O2)
-```
+| Visual cue | What it means |
+| :--- | :--- |
+| **Overall geometric mean** | Equal-weight geometric mean across all `23` timed rows (`20` upstream graph and throughput cases plus `3` teardown & GC cases). Memory rows are excluded from the headline score. |
+| **Faded bar (`>10×`)** | Capped at `10×` on the x-axis so slower bars do not squash the rest of the chart; the true multiple is labeled next to the bar. |
+| **Hatched red `DNF`** | The library hit a resource limit (`timeout`, `stack overflow`, `table overflow`, or `out of memory`) before finishing. DNFs are charged the `8s` per-run deadline (`160 ms/iter` in `kairo`) in the overall geometric mean. |
+| **`evals`** | Number of computed and effect bodies executed per pass. Higher counts on the same row usually reflect unbatched updates or non-glitch-free intermediate evaluations; they are reported for transparency rather than failed. |
 
-1. **Assemble** ([`assemble.py`](assemble.py)): runs `wally install` whenever `wally.toml`, `wally.lock`, or `assemble.py` changes, rewrites Roblox instance `require(...)` chains and `Packages/_Index` shims to Luau string requires, and writes `@<name>` aliases to `.luaurc`.
-2. **Measure** ([`bench/main.luau`](bench/main.luau)): runs every `(adapter, bench)` pair in its own `luau` process (capped by `BENCH_CAP`, default `60s`) so heap state and GC debt never carry across rows. Timed runs interleave frameworks per benchmark row and rotate framework order on each pass.
-3. **Count**: records node evaluations and memory footprint in separate untimed processes running in parallel.
-4. **Report** ([`chart.py`](chart.py)): writes `bench/results.json` and `bench/memory.json`, prints the ranked summary tables, and renders `chart.svg` (full suite and memory breakdown) alongside `chart-small.svg` (compact overall-geomean card).
+**Keep scope in mind when picking a library.** This suite measures pure reactive graph overhead (signal writes, dependency tracking, propagation, teardown, and GC), not Roblox `Instance` creation, property assignment, or UI layout. In a real game, engine work often dominates small reactive graphs, while high-frequency state, large inventories, or deep derived trees feel the gaps shown here. Immediate-mode UI libraries like [Iris](https://github.com/SirMallard/Iris) and virtual-DOM renderers like [react-luau](https://github.com/Roblox/react-luau) use different execution models and belong in a component-tree benchmark instead.
 
-## What's measured
+## What each suite tests
 
-Each adapter implements upstream's `ReactiveFramework` contract ([`adapters/types.luau`](adapters/types.luau)). Libraries with zero-arg getters and setters (`Charm`, `Flux`, `Vide`) wire their primitive functions directly into `{ read, write }`, while libraries with explicit tracking handles (`Fusion`, `signals`) use thin forwarding closures for the active `use` or `scope` argument. Every library runs the same graph shapes, iteration counts, and seeded RNG (`sfc32` / `xmur3a`, ported bit-for-bit), so timings compare directly.
+Every adapter runs the same graph shapes, iteration counts, and seeded RNG (`sfc32` / `xmur3a`, ported bit-for-bit from upstream).
 
-| Suite       | Exercises                                                                                                                                    |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **kairo**   | 9 propagation patterns: `avoidable`, `broad`, `deep`, `diamond`, `mux`, `repeated`, `triangle`, `unstable`, and `mol` (`fib(16)` node work)  |
-| **cellx**   | the [cellx](https://github.com/Riim/cellx) interlinked 4-property layer lattice at `1,000` and `2,500` layers                                |
-| **dynamic** | 6 rectangular graphs (`5x500` to `1000x12`) mixing static and runtime-varying dependencies with eager and lazy leaf reads                    |
-| **sbench**  | `createSignals` (`20,000` signals) plus `createComputations` and `updateSignals` summed across fan-in/out topologies (`0→1`, `1→1 … 1000→1`, `1→2 … 1→1000`) |
-| **gc**      | `gc/teardown`, `gc/collect`, and `gc/live` collection times, plus steady-state node footprint and post-cleanup memory retention              |
-
-Each suite lives in [`bench/benches/`](bench/benches) with its timed cases (`23` rows total) and correctness checks (`41` checks total).
+| Suite | Rows | What it models |
+| :--- | :---: | :--- |
+| **kairo** | 9 | Classic propagation edge cases: `avoidable` (unchanged derived values), `broad` (wide fan-out), `deep` (long chains), `diamond` (glitch-free convergence), `mux` (selective fan-in), `repeated` (duplicate reads), `triangle` (skewed DAGs), `unstable` (branch switching), and `mol` (`fib(16)` node work). |
+| **cellx** | 2 | The [cellx](https://github.com/Riim/cellx) interlinked 4-property layer lattice at `1,000` and `2,500` layers, stressing deep, dense dependency graphs. |
+| **dynamic** | 6 | Rectangular graphs (`10x5` up to `1000x12`, plus a `5x500` deep chain) mixing static and runtime-varying dependencies with eager and lazy leaf reads. |
+| **sbench** | 3 | Raw throughput for creating `20,000` signals (`createSignals`) and creating or updating computations (`createComputations`, `updateSignals`) across fan-in/fan-out topologies (`0→1`, `1→1 … 1000→1`, `1→2 … 1→1000`). |
+| **teardown & GC** | 3 | Disposal and garbage-collection cost across `20,000` `signal → computed → effect` units (`60,000` nodes), paired with untimed memory retention stats. |
 
 ### Teardown, GC, and memory
 
-Upstream only force-collects between tests because V8 doesn't expose deterministic collection metrics. Luau's `gcinfo()` and `collectgarbage("collect")` expose deterministic full collections and live heap KB, so [`bench/benches/gc.luau`](bench/benches/gc.luau) measures the full lifecycle across `20,000` flat `signal -> computed -> effect` units (`60,000` reactive nodes).
+Because Luau exposes deterministic full collections (`collectgarbage("collect")`) and heap KB (`gcinfo()`), [`bench/benches/gc.luau`](bench/benches/gc.luau) measures lifecycle costs that V8 benchmarks cannot isolate cleanly.
 
-Three timed rows split disposal cost by architecture. `gc/teardown` times `cleanup()` after a warm-up cycle, which charges owner trees that unlink subscriptions eagerly. `gc/collect` times one full GC pass reclaiming the disposed graph, which charges designs that only drop root handles during teardown. `gc/live` times one full GC pass while the graph stays alive, which measures the per-cycle tracing cost of weak-table observer maps.
+Three timed rows separate disposal trade-offs by design. `gc/teardown` times `cleanup()` after a warm-up cycle, which charges eager subscription unlinking. `gc/collect` times one full GC pass reclaiming the disposed graph, which charges designs that leave graph cleanup to GC. `gc/live` times one full GC pass while the `60,000`-node graph stays alive, measuring per-cycle weak-table tracing overhead.
 
-A separate untimed pass writes `bench/memory.json` and renders the chart's memory section, which stays out of the overall geomean. **Node footprint** measures steady-state live bytes per node on a second build after pool warm-up, normalized to the leanest library. **Build retained** records KB still held after the first build, `cleanup()`, and collection (including one-time module caches and pools), while **steady retained** averages incremental KB kept across 10 further build/cleanup cycles (`~0 KB` confirms no per-build leak).
+A separate untimed pass writes `bench/memory.json` for the **memory** section at the bottom of `chart.svg`, which stays out of the overall geometric mean. `node footprint` reports steady-state live bytes per node on a second build after pool warm-up (including benchmark and adapter closures, normalized to the leanest library). `build retained` records KB still held after the first build, `cleanup()`, and collection (one-time caches and pre-update build state). `steady retained` averages incremental KB retained across 10 more build/cleanup cycles, where `~0 KB` confirms no per-build leak.
 
-### Correctness
+## Running locally
 
-`--verify` probes every adapter first, then runs one isolated process per `(adapter, check)`. Unit and small-scale checks must finish `"ok"`; the 8 full-scale lattice checks (`cellx` and the 6 timed `dynamic` configs) allow resource DNFs (`timeout`, `overflow`, `table-overflow`, `oom`) while still failing on wrong values or runtime errors.
+Requires Python 3.11+, [`luau`](https://github.com/luau-lang/luau), and [`wally`](https://github.com/UpliftGames/wally) on `PATH`. The first run installs Wally packages and rewrites Roblox-style `require(...)` calls automatically.
 
-- **kairo**: runs upstream's value assertions over two passes to catch state leaked between iterations, and verifies initial effect execution and upstream's effect-count floors.
-- **sbench**: checks `createSignals` (including `nil` writes) and verifies that every create and update topology runs its effects at least as often as a library that skips equal writes.
-- **cellx**: checks upstream's golden leaf values at `1,000` and `2,500` layers.
-- **dynamic**: checks that upstream's unit-test graphs and all 6 timed configs match their golden leaf sums ([`bench/golden.ts`](bench/golden.ts) regenerates them).
-- **gc**: checks that `cleanup()` disposes built effects so subsequent source writes never re-run them, and validates `gc/memory` stats.
+```sh
+python3 benchmark.py                          # full run -> bench/*.json, chart.svg, chart-small.svg
+python3 benchmark.py --passes 3               # keep each row's fastest across 3 interleaved passes
+python3 benchmark.py --filter flux vide       # quick comparison without overwriting repo files
+python3 benchmark.py --verify                 # run all 41 correctness checks only
+```
 
-Timed runs also verify their output values and mark mismatches as `DNF (wrong value)` on the chart.
+<details>
+<summary>More CLI options and environment variables</summary>
 
-## Methodology
+```sh
+python3 benchmark.py --flag=--codegen              # test native codegen instead of -O2 interpreter
+python3 benchmark.py --filter signals vide --write # overwrite JSON and SVG outputs for a subset
+python3 benchmark.py --cpu "AMD EPYC 7763"         # override the CPU subtitle (default: host CPU or BENCH_CPU)
+python3 chart.py --flag=--codegen --cpu ""         # re-render SVGs from existing JSON (--cpu "" hides CPU)
+```
 
-Every benchmark in [`bench/harness.luau`](bench/harness.luau) runs upstream's builds, warm-ups, and timed repeats under `luau -O2` to match Roblox production, starting each repeat from a collected heap (`collectgarbage("collect")` immediately before the timed clock). All suites report the fastest repeat except `cellx`, which reports the mean across up to 10 fresh builds. A single run that exceeds the `8s` deadline (`DEADLINE`) aborts as `timeout`, and repeat loops stop early once timed work passes `10s` (`BUDGET`) or elapsed wall time passes `30s` (`WALL`).
+- `BENCH_CAP`: per-process kill timeout in seconds (default `60`).
+- `BENCH_CPU`: overrides host CPU detection when `--cpu` is not passed.
+- `LUAU_VERSION`: labels the Luau release shown in the chart header.
 
-Node evaluations and effect floors run in separate untimed processes (`harness.count`) so instrumentation never touches timed loops. Extra evaluations from unbatched or non-glitch-free updates appear on each bar rather than failing the run. Runs that time out, hit stack or table overflow, run out of memory, error, or return a wrong value are charged the full `8s` per-run deadline in the geomean (`160 ms/iter` for `kairo`). Across multi-pass runs, `wrong` and `error` verdicts stay sticky so a fast broken pass cannot mask a failure. Treat differences under ~10% as run-to-run noise.
+</details>
 
-Each adapter uses the library's low-level primitive API, production flags, and fail-fast error handling:
+## Methodology & fairness
+
+Every `(adapter, bench)` pair runs in its own fresh `luau` process so heap fragmentation and GC debt never bleed across rows. Timed runs interleave frameworks on every benchmark row, rotate framework order on each pass, warm up per upstream's rules, and force a full GC pass right before starting the clock. All suites report the fastest repeat except `cellx`, which reports the mean across up to 10 fresh builds. A single run aborts as `timeout` after `8s`, and repeat loops stop early once timed work exceeds `10s` or wall time exceeds `30s`.
+
+All adapters use each library's lowest-overhead reactive primitives with production flags and fail-fast error behavior:
 
 | Adapter | Primitives & `{ read, write }` wiring | Production & parity settings |
 | :--- | :--- | :--- |
-| [`charm.luau`](adapters/charm.luau) | `signal`, `computed`, `effect`, `batch`, `effectScope`; direct `{ read, write }`, `effect` wrapper discarding truthy return values | Disables `flags.strict` and `flags.frozen` to match production builds |
-| [`flux.luau`](adapters/flux.luau) | `createSignal`, `createMemo`, `createEffect`, `flush`, `scope`; direct `{ read, write }` and `effect` references | Hooks `Compat.setWarnHook` so effect errors caught during `flush()` re-throw after state reset |
+| [`charm.luau`](adapters/charm.luau) | `signal`, `computed`, `effect`, `batch`, `effectScope`; direct `{ read, write }`, `effect` wrapper discarding truthy return values | Disables `flags.strict` and `flags.frozen` to match production builds; uses Charm's standard `batch` (which wraps each batch in `pcall`) |
+| [`flux.luau`](adapters/flux.luau) | `createSignal`, `createMemo`, `createEffect`, `flush`, `scope`; direct `{ read, write }` and `effect` references | Hooks `Compat.setWarnHook` so effect errors caught during `flush()` re-throw after state reset, and guards `withBatch` against depth leaks on throw |
 | [`fusion.luau`](adapters/fusion.luau) | `Value`, `Computed`, `Observer` + `Computed` (`effect`), `scoped` / `doCleanup`; closures forwarding active `use` (or `peek`) and `Value:set`, pass-through `withBatch` | Stubs a synchronous `ExternalProvider` (no `game`), throws `logErrorNonFatal`, and sets `safetyTimerMultiplier = 1e9` so deep acyclic lattices hit real VM limits instead of the ~1s loop guard |
-| [`signals.luau`](adapters/signals.luau) | `createSignal`, `createComputed`, `createEffect`, `SignalsScheduler.batch`; closures forwarding the active `Signals.scope`, per-build dispose list | Pins `SignalsFlags` to `false` (outside Roblox, its `DefineFastFlag` fallback defaults to `true` and wraps batches and effects in `xpcall` + `debug.traceback`) |
+| [`signals.luau`](adapters/signals.luau) | `createSignal`, `createComputed`, `createEffect`, `SignalsScheduler.batch`; read closures forwarding the active `Signals.scope`, direct `write`, per-build dispose list | Pins `SignalsSchedulerResetStateAfterErrors` to `false` (outside Roblox, its `DefineFastFlag` fallback defaults to `true` and wraps batches and effects in `xpcall` + `debug.traceback`) |
 | [`vide.luau`](adapters/vide.luau) | `source`, `derive`, `effect`, `batch`, `root`; direct `{ read, write }` (`source` is both) and `effect` references | Requires core submodules directly (skipping the Roblox UI `init.luau`) and sets `flags.strict = false` |
+
+Libraries with zero-arg getters and plain setters (`Charm`, `Flux`, `Vide`) pass their primitive functions directly into `{ read, write }`. Libraries with explicit tracking handles (`Fusion`, `signals`) wrap reads (and `Value:set` for `Fusion`) in thin forwarding closures for the active `use` or `scope` argument.
+
+<details>
+<summary>Correctness checks, pipeline stages, and differences from upstream</summary>
+
+### Correctness checks (`--verify`)
+
+`--verify` probes every adapter first, then runs `41` isolated checks per adapter (`40` suite checks plus `contract/lifecycle` in [`bench/main.luau`](bench/main.luau)). Unit and small-scale checks must pass as `"ok"`. The 8 full-scale lattice checks (`cellx` and the 6 timed `dynamic` configs) allow resource DNFs (`timeout`, `overflow`, `table-overflow`, `oom`) while failing on wrong values or runtime errors.
+
+- `contract/lifecycle`: checks `withBuild` return forwarding, synchronous initial and batched effects, `nil` signal writes, idempotent `cleanup()`, and effect error propagation in `withBuild` and `withBatch`.
+- `kairo`: runs upstream's value assertions across two passes to catch leaked state, plus initial effect execution and upstream's effect-count floors.
+- `sbench`: checks `createSignals` (including `nil` writes) and verifies every create/update topology runs effects at least as often as a library that skips equal writes.
+- `cellx`: verifies upstream's golden leaf values at `1,000` and `2,500` layers.
+- `dynamic`: checks upstream's unit-test graphs and all 6 timed configs against golden leaf sums ([`bench/golden.ts`](bench/golden.ts) regenerates them).
+- `gc`: checks that `cleanup()` disposes built effects so later writes never re-run them, and validates `gc/memory` stats.
+
+Value-producing timed runs (`kairo`, `cellx`, and `dynamic`) also check their outputs on every repeat. If any timed row finishes `wrong` or `error`, `benchmark.py` prints a failure report, leaves existing JSON and SVG files untouched, and exits non-zero. Across multi-pass runs, `wrong` and `error` verdicts stay sticky so a fast broken pass cannot hide a failure.
+
+### Pipeline stages
+
+1. **Assemble** ([`assemble.py`](assemble.py)): runs `wally install` when `wally.toml`, `wally.lock`, or `assemble.py` changes, rewrites Roblox instance `require(...)` chains and `Packages/_Index` shims to Luau string requires, and writes `@<name>` aliases to `.luaurc`.
+2. **Measure** ([`bench/main.luau`](bench/main.luau)): executes each `(adapter, bench)` pair in an isolated `luau` process through [`bench/harness.luau`](bench/harness.luau).
+3. **Count**: records chart evaluation counts (`harness.count`) and memory snapshots in separate untimed processes while keeping upstream's own `kairo` and `dynamic` counters inline.
+4. **Report** ([`benchmark.py`](benchmark.py), [`chart.py`](chart.py)): prints ranked tables, writes `bench/results.json` and `bench/memory.json`, and renders `chart.svg` and `chart-small.svg`.
 
 ### Differences from upstream
 
-Iteration counts are scaled down for headless `luau` while keeping identical graph topologies: `kairo` runs `50` iterations per repeat (vs. `500`), `sbench` uses `20,000` create and `1,500` update base counts (vs. `100,000`), and `dynamic` runs `300–12,000` iterations (vs. `500–600,000`). `sbench/createSignals` also passes `scount = 0` into a preallocated `COUNT`-element table instead of creating `COUNT` untimed setup signals first, so scope-owning libraries (`Fusion`) are not charged `2×` disposal inside `cleanup()`. Upstream's `map` and `reduce` bodies are written as plain Luau loops with identical read order, and wrong leaf values fail the run instead of only logging.
+Iteration counts are scaled down for headless `luau` while keeping identical graph topologies: `kairo` runs `50` iterations per repeat (vs. `500`), `sbench` uses `20,000` create and `1,500` update base counts (vs. `100,000`), and `dynamic` runs `300–12,000` iterations (vs. `500–600,000`).
 
-### Scope: fine-grained graphs vs. UI renderers
+`sbench/createSignals` passes `scount = 0` into a preallocated `COUNT`-element table instead of creating `COUNT` untimed setup signals first, so scope-owning libraries (`Fusion`) are not charged `2×` disposal inside `cleanup()`. Upstream's `map` and `reduce` bodies use plain Luau loops with identical read order, and wrong leaf values fail the run instead of only logging.
 
-Like upstream, this benchmark only tests fine-grained reactive graphs. Immediate-mode libraries like [Iris](https://github.com/SirMallard/Iris) and virtual-DOM libraries like [react-luau](https://github.com/Roblox/react-luau) work differently and need a component-tree benchmark instead.
+</details>
 
 ## Adding a framework
 
-Create `adapters/<name>.luau` (or `adapters/<name>/init.luau`) returning the [`Types.Framework`](adapters/types.luau) table (and optionally register a lazy loader in [`bench/main.luau`](bench/main.luau) for static typechecking):
+Add `adapters/<name>.luau` (or `adapters/<name>/init.luau`) returning the [`Types.Framework`](adapters/types.luau) contract, and optionally register a lazy loader in [`bench/main.luau`](bench/main.luau) for static typechecking:
 
-- **Wally package**: add it under `[dependencies]` in [`wally.toml`](wally.toml) with the adapter's name and `require("@<name>")`. Use `@<name>/sub/module` to bypass a Roblox-only root module, or `@<name>.<Child>` for Rojo monorepo mounts.
-- **Local source**: `require` it by relative path.
+- **Wally package**: add it under `[dependencies]` in [`wally.toml`](wally.toml) matching the adapter name and import it via `require("@<name>")`. Use `@<name>/sub/module` to skip a Roblox-only root module, or `@<name>.<Child>` for Rojo monorepo mounts.
+- **Local source**: `require` the module by relative path.
 
-Adapters must run effects synchronously before `withBuild` and outermost `withBatch` return, accept `nil` signal writes, propagate errors thrown inside effects, and make `cleanup()` idempotent so disposed effects never re-run. Verify a new adapter and the pipeline before running full passes:
+Adapters must create reactive nodes inside `withBuild`, forward `withBuild`'s return value, run effects synchronously before `withBuild` and outermost `withBatch` return, accept `nil` signal writes, propagate errors thrown inside effects, and make `cleanup()` idempotent so disposed effects never re-run. Verify the adapter and test suite before running full passes:
 
 ```sh
 python3 benchmark.py --verify --filter <name>
