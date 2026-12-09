@@ -1,0 +1,1037 @@
+[
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "avoidable",
+    "status": "ok",
+    "seconds": 0.001196485620000658,
+    "evals": 2002,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "avoidable",
+    "status": "ok",
+    "seconds": 0.0004776402400000279,
+    "evals": 2002,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "avoidable",
+    "status": "ok",
+    "seconds": 0.0034187539599997764,
+    "evals": 2002,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "avoidable",
+    "status": "ok",
+    "seconds": 0.0012608140399993318,
+    "evals": 2002,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "avoidable",
+    "status": "ok",
+    "seconds": 0.0005978989999994155,
+    "evals": 2002,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "broad",
+    "status": "ok",
+    "seconds": 0.001986763800000517,
+    "evals": 7650,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "broad",
+    "status": "ok",
+    "seconds": 0.0009304059200007941,
+    "evals": 7650,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "broad",
+    "status": "ok",
+    "seconds": 0.015326835700000175,
+    "evals": 7650,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "broad",
+    "status": "ok",
+    "seconds": 0.002264439799999991,
+    "evals": 7650,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "broad",
+    "status": "ok",
+    "seconds": 0.0015891156000009232,
+    "evals": 7650,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "deep",
+    "status": "ok",
+    "seconds": 0.0006018645999984073,
+    "evals": 2601,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "deep",
+    "status": "ok",
+    "seconds": 0.0002770775399994818,
+    "evals": 2601,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "deep",
+    "status": "ok",
+    "seconds": 0.003148032960000364,
+    "evals": 2601,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "deep",
+    "status": "ok",
+    "seconds": 0.0007560986999988017,
+    "evals": 2601,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "deep",
+    "status": "ok",
+    "seconds": 0.0005373789199995826,
+    "evals": 2601,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "diamond",
+    "status": "ok",
+    "seconds": 0.0011939486000005673,
+    "evals": 3507,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "diamond",
+    "status": "ok",
+    "seconds": 0.0006782468200003677,
+    "evals": 3507,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "diamond",
+    "status": "ok",
+    "seconds": 0.00528170141999908,
+    "evals": 3507,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "diamond",
+    "status": "ok",
+    "seconds": 0.001305092740000191,
+    "evals": 3507,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "diamond",
+    "status": "ok",
+    "seconds": 0.00101568479999969,
+    "evals": 3507,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "mux",
+    "status": "ok",
+    "seconds": 0.0009928111399995032,
+    "evals": 1854,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "mux",
+    "status": "ok",
+    "seconds": 0.0002735302199994294,
+    "evals": 1854,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "mux",
+    "status": "ok",
+    "seconds": 0.01575150313999984,
+    "evals": 1854,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "mux",
+    "status": "ok",
+    "seconds": 0.001273883559999831,
+    "evals": 1854,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "mux",
+    "status": "ok",
+    "seconds": 0.000544188479998411,
+    "evals": 1854,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "repeated",
+    "status": "ok",
+    "seconds": 0.00023096028000054502,
+    "evals": 202,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "repeated",
+    "status": "ok",
+    "seconds": 0.00014416629999914222,
+    "evals": 202,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "repeated",
+    "status": "ok",
+    "seconds": 0.0010872422600004938,
+    "evals": 202,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "repeated",
+    "status": "ok",
+    "seconds": 0.00025927163999995174,
+    "evals": 202,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "repeated",
+    "status": "ok",
+    "seconds": 0.00033861255999994454,
+    "evals": 202,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "triangle",
+    "status": "ok",
+    "seconds": 0.00037966138000001593,
+    "evals": 1111,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "triangle",
+    "status": "ok",
+    "seconds": 0.00023442847999945117,
+    "evals": 1111,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "triangle",
+    "status": "ok",
+    "seconds": 0.0018423289599999748,
+    "evals": 1111,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "triangle",
+    "status": "ok",
+    "seconds": 0.00047153743999956533,
+    "evals": 1111,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "triangle",
+    "status": "ok",
+    "seconds": 0.0008104388199990354,
+    "evals": 2020,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "unstable",
+    "status": "ok",
+    "seconds": 0.00040721401999917363,
+    "evals": 303,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "unstable",
+    "status": "ok",
+    "seconds": 0.0002798811799993928,
+    "evals": 304,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "unstable",
+    "status": "ok",
+    "seconds": 0.0015397237599995605,
+    "evals": 403,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "unstable",
+    "status": "ok",
+    "seconds": 0.0003710876200000257,
+    "evals": 303,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "unstable",
+    "status": "ok",
+    "seconds": 0.00047556431999964846,
+    "evals": 406,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "kairo",
+    "test": "mol",
+    "status": "ok",
+    "seconds": 0.0002092818999994961,
+    "evals": 13,
+    "cap": 0.16
+  },
+  {
+    "framework": "flux",
+    "suite": "kairo",
+    "test": "mol",
+    "status": "ok",
+    "seconds": 0.0002124288400000296,
+    "evals": 13,
+    "cap": 0.16
+  },
+  {
+    "framework": "fusion",
+    "suite": "kairo",
+    "test": "mol",
+    "status": "ok",
+    "seconds": 0.0005970258800005012,
+    "evals": 29,
+    "cap": 0.16
+  },
+  {
+    "framework": "signals",
+    "suite": "kairo",
+    "test": "mol",
+    "status": "ok",
+    "seconds": 0.00020883722000007764,
+    "evals": 13,
+    "cap": 0.16
+  },
+  {
+    "framework": "vide",
+    "suite": "kairo",
+    "test": "mol",
+    "status": "ok",
+    "seconds": 0.0002887063000002854,
+    "evals": 15,
+    "cap": 0.16
+  },
+  {
+    "framework": "charm",
+    "suite": "cellx",
+    "test": "cellx1000",
+    "status": "ok",
+    "seconds": 0.0034838950999983354,
+    "evals": 8000,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "cellx",
+    "test": "cellx1000",
+    "status": "ok",
+    "seconds": 0.0013725493999800164,
+    "evals": 8000,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "cellx",
+    "test": "cellx1000",
+    "status": "table-overflow",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "cellx",
+    "test": "cellx1000",
+    "status": "ok",
+    "seconds": 0.004225022100000331,
+    "evals": 8000,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "cellx",
+    "test": "cellx1000",
+    "status": "ok",
+    "seconds": 0.0021257053999988785,
+    "evals": 8000,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "cellx",
+    "test": "cellx2500",
+    "status": "ok",
+    "seconds": 0.013087852900002871,
+    "evals": 20000,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "cellx",
+    "test": "cellx2500",
+    "status": "ok",
+    "seconds": 0.003834189900003082,
+    "evals": 20000,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "cellx",
+    "test": "cellx2500",
+    "status": "table-overflow",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "cellx",
+    "test": "cellx2500",
+    "status": "ok",
+    "seconds": 0.018472633700000074,
+    "evals": 20000,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "cellx",
+    "test": "cellx2500",
+    "status": "ok",
+    "seconds": 0.005348010400018666,
+    "evals": 20000,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "dynamic",
+    "test": "2-10x5 - lazy80%",
+    "status": "ok",
+    "seconds": 0.03452695999999378,
+    "evals": 79200,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "dynamic",
+    "test": "2-10x5 - lazy80%",
+    "status": "ok",
+    "seconds": 0.019550236000043242,
+    "evals": 79200,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "dynamic",
+    "test": "2-10x5 - lazy80%",
+    "status": "ok",
+    "seconds": 0.15640237000002344,
+    "evals": 79200,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "dynamic",
+    "test": "2-10x5 - lazy80%",
+    "status": "ok",
+    "seconds": 0.04076232399995661,
+    "evals": 79200,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "dynamic",
+    "test": "2-10x5 - lazy80%",
+    "status": "ok",
+    "seconds": 0.060069211999973504,
+    "evals": 177600,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "dynamic",
+    "test": "6-10x10 - dyn25% - lazy80%",
+    "status": "ok",
+    "seconds": 0.13643485000000055,
+    "evals": 156000,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "dynamic",
+    "test": "6-10x10 - dyn25% - lazy80%",
+    "status": "ok",
+    "seconds": 0.06354666100000372,
+    "evals": 156000,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "dynamic",
+    "test": "6-10x10 - dyn25% - lazy80%",
+    "status": "timeout",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "dynamic",
+    "test": "6-10x10 - dyn25% - lazy80%",
+    "status": "ok",
+    "seconds": 0.1638374839999983,
+    "evals": 156000,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "dynamic",
+    "test": "6-10x10 - dyn25% - lazy80%",
+    "status": "ok",
+    "seconds": 0.12612588600001118,
+    "evals": 174000,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "dynamic",
+    "test": "4-1000x12 - dyn5%",
+    "status": "ok",
+    "seconds": 0.5804926960000216,
+    "evals": 420000,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "dynamic",
+    "test": "4-1000x12 - dyn5%",
+    "status": "ok",
+    "seconds": 0.24226246200001356,
+    "evals": 420000,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "dynamic",
+    "test": "4-1000x12 - dyn5%",
+    "status": "timeout",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "dynamic",
+    "test": "4-1000x12 - dyn5%",
+    "status": "ok",
+    "seconds": 0.876365222000004,
+    "evals": 420000,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "dynamic",
+    "test": "4-1000x12 - dyn5%",
+    "status": "ok",
+    "seconds": 0.44737492299998394,
+    "evals": 420000,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "dynamic",
+    "test": "25-1000x5",
+    "status": "ok",
+    "seconds": 1.904243428000001,
+    "evals": 490000,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "dynamic",
+    "test": "25-1000x5",
+    "status": "ok",
+    "seconds": 0.6353153510000311,
+    "evals": 490000,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "dynamic",
+    "test": "25-1000x5",
+    "status": "timeout",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "dynamic",
+    "test": "25-1000x5",
+    "status": "ok",
+    "seconds": 2.57594198999999,
+    "evals": 490000,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "dynamic",
+    "test": "25-1000x5",
+    "status": "ok",
+    "seconds": 1.5543641950000051,
+    "evals": 490000,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "dynamic",
+    "test": "3-5x500",
+    "status": "ok",
+    "seconds": 0.42427339500000016,
+    "evals": 748200,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "dynamic",
+    "test": "3-5x500",
+    "status": "ok",
+    "seconds": 0.21098570399999517,
+    "evals": 748200,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "dynamic",
+    "test": "3-5x500",
+    "status": "table-overflow",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "dynamic",
+    "test": "3-5x500",
+    "status": "ok",
+    "seconds": 0.547354691999999,
+    "evals": 748200,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "dynamic",
+    "test": "3-5x500",
+    "status": "ok",
+    "seconds": 0.31368660100000056,
+    "evals": 748200,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "dynamic",
+    "test": "6-100x15 - dyn50%",
+    "status": "ok",
+    "seconds": 0.6391803539999614,
+    "evals": 540000,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "dynamic",
+    "test": "6-100x15 - dyn50%",
+    "status": "ok",
+    "seconds": 0.23630093500003113,
+    "evals": 540000,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "dynamic",
+    "test": "6-100x15 - dyn50%",
+    "status": "table-overflow",
+    "seconds": null,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "dynamic",
+    "test": "6-100x15 - dyn50%",
+    "status": "ok",
+    "seconds": 0.7412410850000128,
+    "evals": 540000,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "dynamic",
+    "test": "6-100x15 - dyn50%",
+    "status": "ok",
+    "seconds": 0.39084802200000013,
+    "evals": 540000,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "sbench",
+    "test": "createSignals",
+    "status": "ok",
+    "seconds": 0.006020158000012543,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "sbench",
+    "test": "createSignals",
+    "status": "ok",
+    "seconds": 0.005084204000013415,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "sbench",
+    "test": "createSignals",
+    "status": "ok",
+    "seconds": 0.007856003000028977,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "sbench",
+    "test": "createSignals",
+    "status": "ok",
+    "seconds": 0.00969809600002236,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "sbench",
+    "test": "createSignals",
+    "status": "ok",
+    "seconds": 0.003387459000009585,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "sbench",
+    "test": "createComputations",
+    "status": "ok",
+    "seconds": 0.15859414600009814,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "sbench",
+    "test": "createComputations",
+    "status": "ok",
+    "seconds": 0.0466318320000596,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "sbench",
+    "test": "createComputations",
+    "status": "ok",
+    "seconds": 0.4065718679999577,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "sbench",
+    "test": "createComputations",
+    "status": "ok",
+    "seconds": 0.0906359870000415,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "sbench",
+    "test": "createComputations",
+    "status": "ok",
+    "seconds": 0.07839883200000486,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "sbench",
+    "test": "updateSignals",
+    "status": "ok",
+    "seconds": 0.055018070000016905,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "sbench",
+    "test": "updateSignals",
+    "status": "ok",
+    "seconds": 0.016706879000139452,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "sbench",
+    "test": "updateSignals",
+    "status": "ok",
+    "seconds": 1.6293767550001803,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "sbench",
+    "test": "updateSignals",
+    "status": "ok",
+    "seconds": 0.048672352000153296,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "sbench",
+    "test": "updateSignals",
+    "status": "ok",
+    "seconds": 0.04066442699996742,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "gc",
+    "test": "teardown",
+    "status": "ok",
+    "seconds": 0.014156055000057677,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "gc",
+    "test": "teardown",
+    "status": "ok",
+    "seconds": 0.0018745730000091498,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "gc",
+    "test": "teardown",
+    "status": "ok",
+    "seconds": 0.01596922400000267,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "gc",
+    "test": "teardown",
+    "status": "ok",
+    "seconds": 0.0030477060000180245,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "gc",
+    "test": "teardown",
+    "status": "ok",
+    "seconds": 0.004012675000012678,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "gc",
+    "test": "collect",
+    "status": "ok",
+    "seconds": 0.02009797499999877,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "gc",
+    "test": "collect",
+    "status": "ok",
+    "seconds": 0.0014150580000205082,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "gc",
+    "test": "collect",
+    "status": "ok",
+    "seconds": 0.012505928999985372,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "gc",
+    "test": "collect",
+    "status": "ok",
+    "seconds": 0.011362571999995907,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "gc",
+    "test": "collect",
+    "status": "ok",
+    "seconds": 0.003629644999989523,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "charm",
+    "suite": "gc",
+    "test": "live",
+    "status": "ok",
+    "seconds": 0.011890239000024394,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "flux",
+    "suite": "gc",
+    "test": "live",
+    "status": "ok",
+    "seconds": 0.0022665649999566995,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "fusion",
+    "suite": "gc",
+    "test": "live",
+    "status": "ok",
+    "seconds": 0.012825603000010233,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "signals",
+    "suite": "gc",
+    "test": "live",
+    "status": "ok",
+    "seconds": 0.028873434999979963,
+    "evals": null,
+    "cap": 8
+  },
+  {
+    "framework": "vide",
+    "suite": "gc",
+    "test": "live",
+    "status": "ok",
+    "seconds": 0.002365935999989688,
+    "evals": null,
+    "cap": 8
+  }
+]

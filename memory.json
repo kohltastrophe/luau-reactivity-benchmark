@@ -1,0 +1,37 @@
+{
+  "charm": {
+    "N": 20000,
+    "bytesPerNode": 874.6666666666666,
+    "liveKB": 51250,
+    "retainedKB": 0,
+    "steadyKB": 0
+  },
+  "flux": {
+    "N": 20000,
+    "bytesPerNode": 412.14293333333336,
+    "liveKB": 24149,
+    "retainedKB": 0,
+    "steadyKB": 0
+  },
+  "fusion": {
+    "N": 20000,
+    "bytesPerNode": 1077.6234666666667,
+    "liveKB": 63142,
+    "retainedKB": 4098,
+    "steadyKB": 0.1
+  },
+  "signals": {
+    "N": 20000,
+    "bytesPerNode": 1019.4090666666667,
+    "liveKB": 59731,
+    "retainedKB": 0,
+    "steadyKB": 0
+  },
+  "vide": {
+    "N": 20000,
+    "bytesPerNode": 444.14293333333336,
+    "liveKB": 26024,
+    "retainedKB": 0,
+    "steadyKB": 0
+  }
+}
